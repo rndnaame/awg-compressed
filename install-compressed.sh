@@ -1617,7 +1617,7 @@ install_route_version_select() {
 # Пункт [88]: удаление компонентов
 # ---------------------------------------------------------------------------
 remove_singbox() {
-  print_submenu "Удаление Sing-Box / awgm-box"
+  print_submenu "Удаление AWGM-Box (Sing-Box)"
   _bin=$(resolve_sb_bin)
   if [ -z "$_bin" ]      && [ ! -f "$SINGBOX_DIR/sing-box.meta.json" ]      && [ ! -f "$SINGBOX_DIR/awgm-box.meta.json" ]; then
     echo "sing-box / awgm-box не найден — нечего удалять"
@@ -1705,7 +1705,7 @@ remove_awg_full() {
 
 
 remove_awgm_route() {
-  print_submenu "Удаление AWGM-Route"
+  print_submenu "Удаление AWGM-Route (firc)"
   _cur=$(opkg list-installed 2>/dev/null | awk '/^awgm-route /{print $3; exit}')
   if [ -z "$_cur" ]; then
     echo "awgm-route не установлен — нечего удалять"
@@ -1724,16 +1724,16 @@ remove_awgm_route() {
 run_remove_components() {
   while true; do
     print_submenu "Удаление компонентов"
-    echo "  [1]  Удалить Sing-Box"
-    echo "  [2]  Удалить AWG-Manager (пакет, конфиг сохранить)"
-    echo "  [3]  Удалить AWGM-Route"
+    echo "  [1]  Удалить AWG-Manager (пакет, конфиг сохранить)"
+    echo "  [2]  Удалить AWGM-Box (Sing-Box)"
+    echo "  [3]  Удалить AWGM-Route (firc)"
     echo "  [4]  Полное удаление (пакет + конфиги + DNS-check)"
     echo "  [0]  в главное меню"
     echo ""
     _c=$(ask "Выбор [0-4], Enter = назад: " "0")
     case "$_c" in
-      1) remove_singbox; echo "" ;;
-      2) remove_awg_manager; echo "" ;;
+      1) remove_awg_manager; echo "" ;;
+      2) remove_singbox; echo "" ;;
       3) remove_awgm_route; echo "" ;;
       4) remove_awg_full; echo "" ;;
       0|"") return 0 ;;

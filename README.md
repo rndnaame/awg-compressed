@@ -79,9 +79,9 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 
 | Подпункт | Действие |
 |----------|----------|
-| **1** | Удалить Sing-Box (`awgm-box` / `sing-box`, meta, bak) |
-| **2** | `opkg remove awg-manager` (конфиг сохраняется) |
-| **3** | `opkg remove awgm-route` |
+| **1** | `opkg remove awg-manager` (конфиг сохраняется) |
+| **2** | Удалить AWGM-Box / Sing-Box (`awgm-box`, `sing-box`, meta, bak) |
+| **3** | `opkg remove awgm-route` (firc) |
 | **4** | Полное удаление (см. ниже) |
 
 Полное удаление:
