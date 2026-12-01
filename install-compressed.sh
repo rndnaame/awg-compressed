@@ -1726,16 +1726,16 @@ run_remove_components() {
     print_submenu "Удаление компонентов"
     echo "  [1]  Удалить Sing-Box"
     echo "  [2]  Удалить AWG-Manager (пакет, конфиг сохранить)"
-    echo "  [3]  Полное удаление (пакет + конфиги + DNS-check)"
-    echo "  [4]  Удалить AWGM-Route"
+    echo "  [3]  Удалить AWGM-Route"
+    echo "  [4]  Полное удаление (пакет + конфиги + DNS-check)"
     echo "  [0]  в главное меню"
     echo ""
     _c=$(ask "Выбор [0-4], Enter = назад: " "0")
     case "$_c" in
       1) remove_singbox; echo "" ;;
       2) remove_awg_manager; echo "" ;;
-      3) remove_awg_full; echo "" ;;
-      4) remove_awgm_route; echo "" ;;
+      3) remove_awgm_route; echo "" ;;
+      4) remove_awg_full; echo "" ;;
       0|"") return 0 ;;
       *) echo "Неверный выбор."; echo "" ;;
     esac
