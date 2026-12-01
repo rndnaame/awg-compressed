@@ -50,7 +50,7 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
     [4]  UPX версия (сжатая)  ~13M
 
   AWGM-Route
-    [6]  официальная версия  ~3M
+    [6]  официальная версия  ~7M
 
   прочее
     [5]  Настроить доступ через туннель

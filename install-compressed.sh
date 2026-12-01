@@ -1121,7 +1121,7 @@ run_menu() {
     menu_item 4 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
     echo ""
     echo "  AWGM-Route"
-    menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-3072}"
+    menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
     echo ""
     echo "  прочее"
     echo "    [5]  Настроить доступ через туннель"
