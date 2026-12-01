@@ -49,6 +49,9 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
     [3]  официальная версия  ~59M
     [4]  UPX версия (сжатая)  ~13M
 
+  AWGM-Route
+    [6]  официальная версия  ~3M
+
   прочее
     [5]  Настроить доступ через туннель
     [88] Удаление компонентов
@@ -61,11 +64,12 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 | **2** | UPX IPK awg-manager из топиков `awgm-*`, выбор версии |
 | **3** | Официальный бинарник sing-box (hoaxisr/awgm-box), выбор версии |
 | **4** | UPX бинарник sing-box из топиков `sb-*`, выбор версии |
+| **6** | Официальный IPK awgm-route (tags `awgm-route-*` на hoaxisr/awg-manager) |
 | **5** | Доступ к AWG Manager через туннель (WG / ZeroTier), встроенный модуль |
-| **88** | Удаление: Sing-Box / AWG-Manager / полное |
+| **88** | Удаление: Sing-Box / AWG-Manager / AWGM-Route / полное |
 | **0** | Выход |
 
-**Подменю версий (1–4):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
+**Подменю версий (1–4, 6):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
 **Главное меню:** **Enter / [0]** — выход.
 
 При установке awg-manager: `opkg update`, зависимости (`ip-full`, `wireguard-tools`, `conntrack`), при ошибке — `--force-depends`.  
@@ -75,9 +79,10 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 
 | Подпункт | Действие |
 |----------|----------|
-| **1** | Удалить Sing-Box (`sing-box`, meta, bak) |
+| **1** | Удалить Sing-Box (`awgm-box` / `sing-box`, meta, bak) |
 | **2** | `opkg remove awg-manager` (конфиг сохраняется) |
 | **3** | Полное удаление (см. ниже) |
+| **4** | `opkg remove awgm-route` |
 
 Полное удаление:
 

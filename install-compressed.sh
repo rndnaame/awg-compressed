@@ -469,6 +469,52 @@ install_awg_ipk() {
   return $?
 }
 
+# Установка IPK awgm-route (официальный, hoaxisr/awg-manager tags awgm-route-*)
+# $1 = путь к .ipk, $2 = целевая версия
+install_route_ipk() {
+  _ipk="$1"
+  _new="$2"
+  _cur=$(opkg list-installed 2>/dev/null | awk '/^awgm-route /{print $3; exit}')
+
+  case "$_ipk" in
+    /*) _ipk_path="$_ipk" ;;
+    *)  _ipk_path="$(pwd)/$_ipk" ;;
+  esac
+  [ -f "$_ipk_path" ] || { echo "❌ нет файла $_ipk_path"; return 1; }
+
+  if [ -z "$_cur" ]; then
+    printf '%b\n' "${green}📦 Установка awgm-route $_new ...${reset}"
+    opkg_install_ipk "" "$_ipk_path"
+    return $?
+  fi
+
+  if [ "$_cur" = "$_new" ]; then
+    printf '%b\n' "${green}📦 Переустановка той же версии $_new ...${reset}"
+    if [ "$(yes_no "Переустановить awgm-route $_new? [y/N]: " "n")" != "1" ]; then
+      echo "→ отменено"
+      return 2
+    fi
+    opkg_install_ipk "--force-reinstall" "$_ipk_path"
+    return $?
+  fi
+
+  _cmp=$(ver_cmp "$_new" "$_cur")
+  if [ "$_cmp" = "1" ]; then
+    printf '%b\n' "${green}📦 Обновление awgm-route: $_cur → $_new ...${reset}"
+    opkg_install_ipk "" "$_ipk_path"
+    return $?
+  fi
+
+  printf '%b\n' "${green}📦 Откат awgm-route: $_cur → $_new ...${reset}"
+  if [ "$(yes_no "Откатить awgm-route до $_new? [y/N]: " "n")" != "1" ]; then
+    echo "→ отменено"
+    return 2
+  fi
+  opkg_install_ipk "--force-downgrade" "$_ipk_path"
+  return $?
+}
+
+
 # ---------------------------------------------------------------------------
 # Архитектура и установленные версии
 # ---------------------------------------------------------------------------
@@ -696,6 +742,9 @@ detect_installed() {
     [ -n "$CUR_AWG_BIN" ] && CUR_AWG_KIND=$(build_kind_label "$CUR_AWG_BIN" 10485760)
   fi
 
+  CUR_ROUTE=$(opkg list-installed 2>/dev/null | awk '/^awgm-route /{print $3; exit}')
+  [ -z "$CUR_ROUTE" ] && CUR_ROUTE=""
+
   CUR_SB_RAW=""
   CUR_SB_VER=""
   CUR_SB_KIND=""
@@ -750,6 +799,11 @@ show_installed() {
     fi
   else
     echo "   sing-box    : не найден"
+  fi
+  if [ -n "$CUR_ROUTE" ]; then
+    echo "   awgm-route  : $CUR_ROUTE"
+  else
+    echo "   awgm-route  : не установлен"
   fi
   echo ""
 }
@@ -1066,12 +1120,15 @@ run_menu() {
     menu_item 3 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
     menu_item 4 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
     echo ""
+    echo "  AWGM-Route"
+    menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-3072}"
+    echo ""
     echo "  прочее"
     echo "    [5]  Настроить доступ через туннель"
     echo "    [88] Удаление компонентов"
     echo "    [0]  выход"
     echo ""
-    choice=$(ask "Выбор [0-5/88], Enter = выход: " "0")
+    choice=$(ask "Выбор [0-6/88], Enter = выход: " "0")
     case "$choice" in
       1)
         if install_awg_version_select; then
@@ -1099,6 +1156,12 @@ run_menu() {
         ;;
       5)
         run_tunnel_access || true
+        echo ""
+        ;;
+      6)
+        if install_route_version_select; then
+          exit 0
+        fi
         echo ""
         ;;
       88)
@@ -1497,6 +1560,59 @@ install_sb_version_select() {
   return 0
 }
 
+
+# Пункт [6]: официальный awgm-route (IPK из tags awgm-route-* на hoaxisr/awg-manager)
+install_route_version_select() {
+  print_submenu "AWGM-Route — официальная версия"
+
+  # те же суффиксы, что у sing-box: aarch64-3.10 / mipsel-3.4 / mips-3.4
+  R_ARCH="${SB_ARCH_SUFFIX}"
+  if [ -z "$R_ARCH" ]; then
+    echo "❌ Неизвестная архитектура: $ARCH"
+    return 1
+  fi
+  echo "✅ Архитектура: $A → $R_ARCH"
+
+  echo "→ Список релизов awgm-route (hoaxisr/awg-manager)..."
+  API_JSON=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases?per_page=40" || true)
+  VERSIONS=$(github_tag_list "$API_JSON" '^awgm-route-')
+  if [ -z "$VERSIONS" ]; then
+    echo "   API пуст, пробуем HTML..."
+    HTML=$(fetch_text "https://github.com/hoaxisr/awg-manager/releases" || true)
+    VERSIONS=$(echo "$HTML" | grep -oE '/hoaxisr/awg-manager/releases/tag/awgm-route-[^"<> ]+' | sed 's|.*/||' | sort -u | sort -Vr | head -15)
+  fi
+  [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий awgm-route"; return 1; }
+
+  prompt_pick_version "$VERSIONS" "$API_JSON" "awgm-route-" "awgm-route-" || return $?
+  ver_tag="$PICKED_TAG"
+  ver_disp=${ver_tag#awgm-route-}
+  ipk_name="awgm-route_${ver_disp}_${R_ARCH}.ipk"
+  url="https://github.com/hoaxisr/awg-manager/releases/download/${ver_tag}/${ipk_name}"
+
+  echo ""
+  echo "📥 Скачивание $ver_disp ($ipk_name)..."
+  mkdir -p "$TMP"
+  cd "$TMP" || return 1
+  rm -f "$ipk_name"
+  if ! download_file "$url" "$ipk_name" 100000; then
+    echo "❌ Ошибка скачивания $ver_disp"
+    echo "   URL: $url"
+    return 1
+  fi
+
+  if install_route_ipk "$ipk_name" "$ver_disp"; then
+    echo "🎉 Установлен awgm-route $ver_disp"
+  else
+    _rc=$?
+    [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }
+    echo "⚠️ Ошибка установки"
+    rm -f "./$ipk_name"
+    return 1
+  fi
+  rm -f "./$ipk_name"
+  return 0
+}
+
 # ---------------------------------------------------------------------------
 # Пункт [88]: удаление компонентов
 # ---------------------------------------------------------------------------
@@ -1587,19 +1703,39 @@ remove_awg_full() {
   printf '%b\n' "${green}OK: полное удаление выполнено${reset}"
 }
 
+
+remove_awgm_route() {
+  print_submenu "Удаление AWGM-Route"
+  _cur=$(opkg list-installed 2>/dev/null | awk '/^awgm-route /{print $3; exit}')
+  if [ -z "$_cur" ]; then
+    echo "awgm-route не установлен — нечего удалять"
+    return 0
+  fi
+  echo "Установлено: awgm-route $_cur"
+  if [ "$(yes_no "Удалить awgm-route? [y/N]: " "n")" != "1" ]; then
+    echo "→ отменено"
+    return 0
+  fi
+  printf '%b\n' "${green}→ opkg remove awgm-route ...${reset}"
+  opkg remove awgm-route 2>/dev/null || opkg remove --force-depends awgm-route 2>/dev/null || true
+  printf '%b\n' "${green}OK: awgm-route удалён${reset}"
+}
+
 run_remove_components() {
   while true; do
     print_submenu "Удаление компонентов"
     echo "  [1]  Удалить Sing-Box"
     echo "  [2]  Удалить AWG-Manager (пакет, конфиг сохранить)"
     echo "  [3]  Полное удаление (пакет + конфиги + DNS-check)"
+    echo "  [4]  Удалить AWGM-Route"
     echo "  [0]  в главное меню"
     echo ""
-    _c=$(ask "Выбор [0-3], Enter = назад: " "0")
+    _c=$(ask "Выбор [0-4], Enter = назад: " "0")
     case "$_c" in
       1) remove_singbox; echo "" ;;
       2) remove_awg_manager; echo "" ;;
       3) remove_awg_full; echo "" ;;
+      4) remove_awgm_route; echo "" ;;
       0|"") return 0 ;;
       *) echo "Неверный выбор."; echo "" ;;
     esac
