@@ -1120,7 +1120,7 @@ run_menu() {
     menu_item 3 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
     menu_item 4 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
     echo ""
-    echo "  AWGM-Route"
+    echo "  AWGM-Route (firc)"
     menu_item 5 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
     echo ""
     echo "  прочее"
@@ -1563,7 +1563,7 @@ install_sb_version_select() {
 
 # Пункт [5]: официальный awgm-route (IPK из tags awgm-route-* на hoaxisr/awg-manager)
 install_route_version_select() {
-  print_submenu "AWGM-Route — официальная версия"
+  print_submenu "AWGM-Route (firc) — официальная версия"
 
   # те же суффиксы, что у sing-box: aarch64-3.10 / mipsel-3.4 / mips-3.4
   R_ARCH="${SB_ARCH_SUFFIX}"

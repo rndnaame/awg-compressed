@@ -49,7 +49,7 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
     [3]  официальная версия  ~58M
     [4]  UPX версия (сжатая)  ~13M
 
-  AWGM-Route
+  AWGM-Route (firc)
     [5]  официальная версия  ~7M
 
   прочее
