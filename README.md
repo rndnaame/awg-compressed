@@ -42,18 +42,18 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 Выбрать пакет для установки:
 
   AWG-Manager
-    [1]  официальная версия  ~28M
+    [1]  официальная версия  ~13M
     [2]  UPX версия (сжатая)  ~8M
 
-  Sing-Box
-    [3]  официальная версия  ~59M
+  AWGM-Box (Sing-Box)
+    [3]  официальная версия  ~58M
     [4]  UPX версия (сжатая)  ~13M
 
   AWGM-Route
-    [6]  официальная версия  ~7M
+    [5]  официальная версия  ~7M
 
   прочее
-    [5]  Настроить доступ через туннель
+    [11]  Настроить доступ через туннель
     [88] Удаление компонентов
     [0]  выход
 ```
@@ -62,14 +62,14 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 |-------|------------|
 | **1** | Официальный IPK awg-manager (hoaxisr + зеркало), выбор версии |
 | **2** | UPX IPK awg-manager из топиков `awgm-*`, выбор версии |
-| **3** | Официальный бинарник sing-box (hoaxisr/awgm-box), выбор версии |
-| **4** | UPX бинарник sing-box из топиков `sb-*`, выбор версии |
-| **6** | Официальный IPK awgm-route (tags `awgm-route-*` на hoaxisr/awg-manager) |
-| **5** | Доступ к AWG Manager через туннель (WG / ZeroTier), встроенный модуль |
-| **88** | Удаление: Sing-Box / AWG-Manager / AWGM-Route / полное |
+| **3** | Официальный бинарник AWGM-Box / sing-box (hoaxisr/awgm-box), выбор версии |
+| **4** | UPX бинарник из топиков `sb-*`, выбор версии |
+| **5** | Официальный IPK awgm-route (tags `awgm-route-*` на hoaxisr/awg-manager) |
+| **11** | Доступ к AWG Manager через туннель (WG / ZeroTier), встроенный модуль |
+| **88** | Удаление: AWG-Manager / AWGM-Box / AWGM-Route / полное |
 | **0** | Выход |
 
-**Подменю версий (1–4, 6):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
+**Подменю версий (1–5):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
 **Главное меню:** **Enter / [0]** — выход.
 
 При установке awg-manager: `opkg update`, зависимости (`ip-full`, `wireguard-tools`, `conntrack`), при ошибке — `--force-depends`.  
@@ -209,7 +209,7 @@ chmod +x /opt/etc/awg-manager/singbox/sing-box
 | Скачивание долго / таймауты | Туннель (`nwg0`…) или `DL_IFACES=…` |
 | opkg: нет ip-full / wireguard-tools | Скрипт ставит зависимости сам; иначе `opkg update && opkg install ip-full wireguard-tools conntrack` |
 | «incompatible with the architectures» | После deps — повтор с `--force-depends` (скрипт делает сам) |
-| Пункт [5] / jq | Предлагается установить `jq` через opkg |
+| Пункт [11] / jq | Предлагается установить `jq` через opkg |
 | Release без новых файлов | Норма, если версии уже в `upx`; иначе Actions → **Run workflow** |
 
 ```sh

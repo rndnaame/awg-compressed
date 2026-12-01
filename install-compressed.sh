@@ -952,7 +952,7 @@ fetch_release_assets() {
   if [ -z "$ASSETS" ]; then
     echo "⚠ Список файлов релиза недоступен (сеть). Меню без «Доступно в релизе»."
     NEW_AWG=""; NEW_SB=""; IPK_URL=""; SB_URL=""; IPK_NAME=""; SB_NAME=""
-    SIZE_AWG_OFF_KB=28672; SIZE_SB_OFF_KB=59392
+    SIZE_AWG_OFF_KB=13312; SIZE_SB_OFF_KB=59392
     SIZE_AWG_UPX_KB=8192; SIZE_SB_UPX_KB=13312
     FREE_KB=$(get_free_kb)
     return 0
@@ -977,7 +977,7 @@ fetch_release_assets() {
 
   # Оценки места (КБ): нужно свободно ≈ размер пакета + запас на скачивание
   # Официальные (по факту на роутере): awg ~26M, sing-box ~55M
-  SIZE_AWG_OFF_KB=28672    # ~28M
+  SIZE_AWG_OFF_KB=13312    # ~13M
   SIZE_SB_OFF_KB=59392     # ~58M
   SIZE_AWG_UPX_KB=8192     # ~8M
   SIZE_SB_UPX_KB=13312    # ~13M
@@ -1113,22 +1113,22 @@ run_menu() {
     printf '%b\n' "${yellow}Выбрать пакет для установки:${reset}"
     echo ""
     echo "  AWG-Manager"
-    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-28672}"
+    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
     echo ""
-    echo "  Sing-Box"
+    echo "  AWGM-Box (Sing-Box)"
     menu_item 3 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
     menu_item 4 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
     echo ""
     echo "  AWGM-Route"
-    menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
+    menu_item 5 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
     echo ""
     echo "  прочее"
-    echo "    [5]  Настроить доступ через туннель"
+    echo "    [11]  Настроить доступ через туннель"
     echo "    [88] Удаление компонентов"
     echo "    [0]  выход"
     echo ""
-    choice=$(ask "Выбор [0-6/88], Enter = выход: " "0")
+    choice=$(ask "Выбор [0-5/11/88], Enter = выход: " "0")
     case "$choice" in
       1)
         if install_awg_version_select; then
@@ -1155,13 +1155,13 @@ run_menu() {
         echo ""
         ;;
       5)
-        run_tunnel_access || true
-        echo ""
-        ;;
-      6)
         if install_route_version_select; then
           exit 0
         fi
+        echo ""
+        ;;
+      11)
+        run_tunnel_access || true
         echo ""
         ;;
       88)
@@ -1487,7 +1487,7 @@ sb_official_bin_name() {
 
 # Пункт [3]: официальный sing-box (hoaxisr/awgm-box)
 install_sb_official_version_select() {
-  print_submenu "Sing-Box — официальная версия"
+  print_submenu "AWGM-Box (Sing-Box) — официальная версия"
   [ -n "$SB_ARCH_SUFFIX" ] || { echo "❌ Неизвестная архитектура: $ARCH"; return 1; }
   echo "✅ Архитектура: $A → $SB_ARCH_SUFFIX"
   echo "→ Список релизов hoaxisr/awgm-box..."
@@ -1523,7 +1523,7 @@ install_sb_official_version_select() {
 
 # Пункт [4]: UPX sing-box (топики sb-*)
 install_sb_version_select() {
-  print_submenu "Sing-Box — UPX версия (сжатая)"
+  print_submenu "AWGM-Box (Sing-Box) — UPX версия (сжатая)"
   [ -n "$SB_ARCH_SUFFIX" ] || { echo "❌ Неизвестная архитектура: $ARCH"; return 1; }
   echo "✅ Архитектура: $A → $SB_ARCH_SUFFIX"
   echo "→ Список релизов sing-box (UPX) из ${REPO}..."
@@ -1561,7 +1561,7 @@ install_sb_version_select() {
 }
 
 
-# Пункт [6]: официальный awgm-route (IPK из tags awgm-route-* на hoaxisr/awg-manager)
+# Пункт [5]: официальный awgm-route (IPK из tags awgm-route-* на hoaxisr/awg-manager)
 install_route_version_select() {
   print_submenu "AWGM-Route — официальная версия"
 
@@ -1742,7 +1742,7 @@ run_remove_components() {
   done
 }
 
-# Пункт [5]: доступ через туннель (встроено, без скачивания)
+# Пункт [11]: доступ через туннель (встроено, без скачивания)
 run_tunnel_access() {
   echo ""
   print_submenu "Доступ через туннель (WG / ZeroTier)"
