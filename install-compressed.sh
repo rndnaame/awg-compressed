@@ -952,10 +952,8 @@ fetch_release_assets() {
   if [ -z "$ASSETS" ]; then
     echo "⚠ Список файлов релиза недоступен (сеть). Меню без «Доступно в релизе»."
     NEW_AWG=""; NEW_SB=""; IPK_URL=""; SB_URL=""; IPK_NAME=""; SB_NAME=""
-    case "$ARCH" in
-      aarch64) SIZE_AWG_OFF_KB=40960 ;;
-      *)       SIZE_AWG_OFF_KB=13312 ;;
-    esac
+    # FREE-оценка: место под установку FULL (~40M на всех арх.), не размер IPK
+    SIZE_AWG_OFF_KB=40960
     SIZE_SB_OFF_KB=59392
     SIZE_AWG_UPX_KB=8192; SIZE_SB_UPX_KB=13312
     SIZE_ROUTE_OFF_KB=7168
@@ -980,23 +978,11 @@ fetch_release_assets() {
     NEW_SB=$(echo "$SB_NAME" | sed -n -e 's/^singbox-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' -e 's/^awgm-box-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' | head -1)
   fi
 
-  # Оценки места (КБ) для меню «нужно свободно ≈ пакет + запас».
-  # Важно: НЕ брать размер FULL с установленного бинарника —
-  # если стоит UPX, FULL «съезжал» к дефолту 13M даже на aarch64 (~40M).
-  case "$ARCH" in
-    aarch64)
-      SIZE_AWG_OFF_KB=40960   # ~40M
-      SIZE_SB_OFF_KB=59392    # ~58M
-      ;;
-    mipsel|mips)
-      SIZE_AWG_OFF_KB=13312   # ~13M
-      SIZE_SB_OFF_KB=59392    # ~58M
-      ;;
-    *)
-      SIZE_AWG_OFF_KB=20480
-      SIZE_SB_OFF_KB=59392
-      ;;
-  esac
+  # Оценки места (КБ) для меню: сколько свободно нужно на /opt.
+  # FULL awg-manager: IPK ~15–20M, после установки ~36–40M (mipsel и aarch64).
+  # В меню показываем оценку УСТАНОВЛЕННОГО размера, не «голый» IPK.
+  SIZE_AWG_OFF_KB=40960     # ~40M (типичный Installed-Size FULL)
+  SIZE_SB_OFF_KB=59392      # ~58M
   SIZE_AWG_UPX_KB=8192      # ~8M
   SIZE_SB_UPX_KB=13312      # ~13M
   SIZE_ROUTE_OFF_KB=7168    # ~7M
@@ -1005,22 +991,26 @@ fetch_release_assets() {
   _awg_b=$(asset_size_bytes "$IPK_NAME" "$API_JSON")
   _sb_b=$(asset_size_bytes "$SB_NAME" "$API_JSON")
   if [ "${_awg_b:-0}" -gt 1000 ] 2>/dev/null; then
-    # download IPK + распаковка ≈ 2× файл + 1M
+    # download IPK + установка ≈ 2× файл + 1M
     SIZE_AWG_UPX_KB=$(( (_awg_b * 2 / 1024) + 1024 ))
   fi
   if [ "${_sb_b:-0}" -gt 1000 ] 2>/dev/null; then
     SIZE_SB_UPX_KB=$(( (_sb_b * 2 / 1024) + 1024 ))
   fi
 
-  # FULL awg-manager: размер официального IPK с GitHub (по версии из релиза/установленной)
+  # FULL: если известен размер IPK — download (IPK) + ~40M установка
+  # (15.5M IPK mipsel → после распаковки ~36–40M)
   _off_ver="${NEW_AWG:-$CUR_AWG}"
   if [ -n "$_off_ver" ] && [ -n "$ARCH_SUFFIX" ]; then
     _off_name="awg-manager_${_off_ver}_${ARCH_SUFFIX}.ipk"
     _off_json=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/v${_off_ver}" 2>/dev/null || true)
     _off_b=$(asset_size_bytes "$_off_name" "$_off_json")
     if [ "${_off_b:-0}" -gt 100000 ] 2>/dev/null; then
-      # IPK download + установка (примерно 1.2× + 2M запас)
-      SIZE_AWG_OFF_KB=$(( (_off_b * 12 / 10 / 1024) + 2048 ))
+      _ipk_kb=$(( _off_b / 1024 ))
+      # После установки ~2.5× IPK (mipsel 15.5M → ~39M); минимум ~36M
+      _inst_kb=$(( _ipk_kb * 25 / 10 ))
+      [ "$_inst_kb" -lt 36864 ] && _inst_kb=36864
+      SIZE_AWG_OFF_KB=$(( _inst_kb + 2048 ))
     fi
   fi
 
@@ -1130,7 +1120,7 @@ run_menu() {
     printf '%b\n' "${yellow}Выбрать пакет для установки:${reset}"
     echo ""
     echo "  AWG-Manager"
-    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
+    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-40960}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"
