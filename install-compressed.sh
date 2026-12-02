@@ -952,8 +952,13 @@ fetch_release_assets() {
   if [ -z "$ASSETS" ]; then
     echo "⚠ Список файлов релиза недоступен (сеть). Меню без «Доступно в релизе»."
     NEW_AWG=""; NEW_SB=""; IPK_URL=""; SB_URL=""; IPK_NAME=""; SB_NAME=""
-    SIZE_AWG_OFF_KB=13312; SIZE_SB_OFF_KB=59392
+    case "$ARCH" in
+      aarch64) SIZE_AWG_OFF_KB=40960 ;;
+      *)       SIZE_AWG_OFF_KB=13312 ;;
+    esac
+    SIZE_SB_OFF_KB=59392
     SIZE_AWG_UPX_KB=8192; SIZE_SB_UPX_KB=13312
+    SIZE_ROUTE_OFF_KB=7168
     FREE_KB=$(get_free_kb)
     return 0
   fi
@@ -975,35 +980,47 @@ fetch_release_assets() {
     NEW_SB=$(echo "$SB_NAME" | sed -n -e 's/^singbox-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' -e 's/^awgm-box-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' | head -1)
   fi
 
-  # Оценки места (КБ): нужно свободно ≈ размер пакета + запас на скачивание
-  # Официальные (по факту на роутере): awg ~26M, sing-box ~55M
-  SIZE_AWG_OFF_KB=13312    # ~13M
-  SIZE_SB_OFF_KB=59392     # ~58M
-  SIZE_AWG_UPX_KB=8192     # ~8M
-  SIZE_SB_UPX_KB=13312    # ~13M
+  # Оценки места (КБ) для меню «нужно свободно ≈ пакет + запас».
+  # Важно: НЕ брать размер FULL с установленного бинарника —
+  # если стоит UPX, FULL «съезжал» к дефолту 13M даже на aarch64 (~40M).
+  case "$ARCH" in
+    aarch64)
+      SIZE_AWG_OFF_KB=40960   # ~40M
+      SIZE_SB_OFF_KB=59392    # ~58M
+      ;;
+    mipsel|mips)
+      SIZE_AWG_OFF_KB=13312   # ~13M
+      SIZE_SB_OFF_KB=59392    # ~58M
+      ;;
+    *)
+      SIZE_AWG_OFF_KB=20480
+      SIZE_SB_OFF_KB=59392
+      ;;
+  esac
+  SIZE_AWG_UPX_KB=8192      # ~8M
+  SIZE_SB_UPX_KB=13312      # ~13M
+  SIZE_ROUTE_OFF_KB=7168    # ~7M
 
+  # UPX: реальный размер compressed-ассета из нашего релиза
   _awg_b=$(asset_size_bytes "$IPK_NAME" "$API_JSON")
   _sb_b=$(asset_size_bytes "$SB_NAME" "$API_JSON")
   if [ "${_awg_b:-0}" -gt 1000 ] 2>/dev/null; then
-    # download + установка + 1M
+    # download IPK + распаковка ≈ 2× файл + 1M
     SIZE_AWG_UPX_KB=$(( (_awg_b * 2 / 1024) + 1024 ))
   fi
   if [ "${_sb_b:-0}" -gt 1000 ] 2>/dev/null; then
     SIZE_SB_UPX_KB=$(( (_sb_b * 2 / 1024) + 1024 ))
   fi
 
-  # Если на роутере уже стоит «толстая» (не UPX) — уточнить оценку
-  if [ -n "$CUR_AWG_BIN" ] && [ -f "$CUR_AWG_BIN" ]; then
-    _sz=$(file_bytes "$CUR_AWG_BIN")
-    if [ "${_sz:-0}" -ge 10485760 ] 2>/dev/null; then
-      SIZE_AWG_OFF_KB=$(( _sz / 1024 + 2048 ))
-    fi
-  fi
-  _sbin=$(resolve_sb_bin)
-  if [ -n "$_sbin" ] && [ -x "$_sbin" ]; then
-    _sz=$(file_bytes "$_sbin")
-    if [ "${_sz:-0}" -ge 20971520 ] 2>/dev/null; then
-      SIZE_SB_OFF_KB=$(( _sz / 1024 + 4096 ))
+  # FULL awg-manager: размер официального IPK с GitHub (по версии из релиза/установленной)
+  _off_ver="${NEW_AWG:-$CUR_AWG}"
+  if [ -n "$_off_ver" ] && [ -n "$ARCH_SUFFIX" ]; then
+    _off_name="awg-manager_${_off_ver}_${ARCH_SUFFIX}.ipk"
+    _off_json=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/v${_off_ver}" 2>/dev/null || true)
+    _off_b=$(asset_size_bytes "$_off_name" "$_off_json")
+    if [ "${_off_b:-0}" -gt 100000 ] 2>/dev/null; then
+      # IPK download + установка (примерно 1.2× + 2M запас)
+      SIZE_AWG_OFF_KB=$(( (_off_b * 12 / 10 / 1024) + 2048 ))
     fi
   fi
 
