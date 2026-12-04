@@ -495,12 +495,33 @@ stop_firc_runtime() {
   return 0
 }
 
+# Запуск FIRC после успешной установки/обновления или при отмене
+start_firc_runtime() {
+  printf '%b\n' "${green}→ запуск FIRC / awgm-route runtime ...${reset}"
+  if [ -x /opt/etc/init.d/S99firc ]; then
+    /opt/etc/init.d/S99firc start 2>/dev/null || /opt/etc/init.d/S99firc restart 2>/dev/null || true
+  elif [ -x /opt/etc/init.d/S99awgm-route ]; then
+    /opt/etc/init.d/S99awgm-route start 2>/dev/null || true
+  elif [ -x /opt/sbin/fircd ]; then
+    /opt/sbin/fircd 2>/dev/null &
+  fi
+  sleep 1
+  if pidof fircd >/dev/null 2>&1 || pidof tunvless >/dev/null 2>&1; then
+    echo "   ✓ runtime запущен"
+    return 0
+  fi
+  printf '%b\n' "${yellow}⚠ не удалось подтвердить запуск fircd (проверьте: /opt/etc/init.d/S99firc start)${reset}"
+  return 1
+}
+
+
 # Установка IPK awgm-route (официальный, hoaxisr/awg-manager tags awgm-route-*)
 # $1 = путь к .ipk, $2 = целевая версия
 install_route_ipk() {
   _ipk="$1"
   _new="$2"
   _cur=$(opkg list-installed 2>/dev/null | awk '/^awgm-route /{print $3; exit}')
+  _stopped=0
 
   case "$_ipk" in
     /*) _ipk_path="$_ipk" ;;
@@ -510,49 +531,72 @@ install_route_ipk() {
 
   if [ -z "$_cur" ]; then
     printf '%b\n' "${green}📦 Установка awgm-route $_new ...${reset}"
-    opkg_install_ipk "" "$_ipk_path"
-    return $?
+    if opkg_install_ipk "" "$_ipk_path"; then
+      start_firc_runtime || true
+      return 0
+    fi
+    return 1
   fi
 
   # prerm падает, если FIRC/туннели ещё запущены
   stop_firc_runtime || true
+  _stopped=1
 
   if [ "$_cur" = "$_new" ]; then
     printf '%b\n' "${green}📦 Переустановка той же версии $_new ...${reset}"
     if [ "$(yes_no "Переустановить awgm-route $_new? [y/N]: " "n")" != "1" ]; then
       echo "→ отменено"
+      start_firc_runtime || true
       return 2
     fi
-    if ! opkg_install_ipk "--force-reinstall" "$_ipk_path"; then
-      echo "   ⚠ повтор: --force-reinstall --force-remove ..."
-      stop_firc_runtime || true
-      opkg install --force-reinstall --force-remove --force-depends --force-overwrite "$_ipk_path"
+    if opkg_install_ipk "--force-reinstall" "$_ipk_path"; then
+      start_firc_runtime || true
+      return 0
     fi
-    return $?
+    echo "   ⚠ повтор: --force-reinstall --force-remove ..."
+    stop_firc_runtime || true
+    if opkg install --force-reinstall --force-remove --force-depends --force-overwrite "$_ipk_path"; then
+      start_firc_runtime || true
+      return 0
+    fi
+    start_firc_runtime || true
+    return 1
   fi
 
   _cmp=$(ver_cmp "$_new" "$_cur")
   if [ "$_cmp" = "1" ]; then
     printf '%b\n' "${green}📦 Обновление awgm-route: $_cur → $_new ...${reset}"
     if opkg_install_ipk "" "$_ipk_path"; then
+      start_firc_runtime || true
       return 0
     fi
     echo "   ⚠ prerm/upgrade не удался — повтор после stop + --force-remove ..."
     stop_firc_runtime || true
-    opkg install --force-remove --force-depends --force-overwrite "$_ipk_path"
-    return $?
+    if opkg install --force-remove --force-depends --force-overwrite "$_ipk_path"; then
+      start_firc_runtime || true
+      return 0
+    fi
+    start_firc_runtime || true
+    return 1
   fi
 
   printf '%b\n' "${green}📦 Откат awgm-route: $_cur → $_new ...${reset}"
   if [ "$(yes_no "Откатить awgm-route до $_new? [y/N]: " "n")" != "1" ]; then
     echo "→ отменено"
+    start_firc_runtime || true
     return 2
   fi
-  if ! opkg_install_ipk "--force-downgrade" "$_ipk_path"; then
-    stop_firc_runtime || true
-    opkg install --force-downgrade --force-remove --force-depends --force-overwrite "$_ipk_path"
+  if opkg_install_ipk "--force-downgrade" "$_ipk_path"; then
+    start_firc_runtime || true
+    return 0
   fi
-  return $?
+  stop_firc_runtime || true
+  if opkg install --force-downgrade --force-remove --force-depends --force-overwrite "$_ipk_path"; then
+    start_firc_runtime || true
+    return 0
+  fi
+  start_firc_runtime || true
+  return 1
 }
 
 
