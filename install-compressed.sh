@@ -1749,12 +1749,35 @@ install_awg_full_version_select() {
   : > "$_list"
 
   if [ -n "$API_JSON" ]; then
-    _tags=$(printf '%s' "$API_JSON" | grep -o '"tag_name": *"[^"]*"' | sed 's/"tag_name": *"//;s/"//g' | grep -v '^latest$' || true)
-    for _t in $_tags; do
+    # Парсим JSON попоблочно: tag_name + IPK этого же релиза.
+    # Раньше имя IPK брали из всего JSON (head -1), поэтому все релизы
+    # получали версию первого релиза и в списке дублировалась одна и та же версия.
+    _pairs=$(printf '%s' "$API_JSON" | awk -v sfx="$S" '
+      function urlbase(u,   n, a) { n = split(u, a, "/"); return a[n] }
+      function flush() { if (tag != "" && tag != "latest") print tag "|" (ipk != "" ? ipk : "__NONE__") }
+      {
+        while (match($0, /"(tag_name|browser_download_url)": *"[^"]*"/)) {
+          f = substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)
+          if (f ~ /"tag_name"/) {
+            flush()
+            tag = f; sub(/.*"tag_name": *"/, "", tag); sub(/"$/, "", tag)
+            ipk = ""
+          } else if (tag != "") {
+            u = f; sub(/.*"browser_download_url": *"/, "", u); sub(/"$/, "", u)
+            nm = urlbase(u)
+            gsub(/%2B/, "+", nm)
+            if (nm ~ /^awg-manager_.*\.ipk$/) {
+              if (sfx != "" && nm ~ ("_" sfx "\\.ipk$")) { if (ipk == "") ipk = nm }
+            }
+          }
+        }
+      }
+      END { flush() }
+    ')
+    while IFS='|' read -r _t _ipk; do
       [ -n "$_t" ] || continue
-      # версия из asset: awg-manager_2.21.5+home14-full_ARCH.ipk
-      _ipk=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
-      [ -z "$_ipk" ] && _ipk=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]+\\.ipk" | head -1 || true)
+      [ "$_t" = "latest" ] && continue
+      [ "$_ipk" = "__NONE__" ] && _ipk=""
       _ver=""
       if [ -n "$_ipk" ]; then
         _ver=$(echo "$_ipk" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
@@ -1765,12 +1788,32 @@ install_awg_full_version_select() {
         case "$_t" in
           full) _ver="2.21.5+home14-full" ;;
           full-*) _ver="${_t#full-}" ;;
+          awg-manager_*) _ver=$(echo "$_t" | sed 's/^awg-manager_//; s/_/+/') ;;
           *-full) _ver="$_t" ;;
           *) _ver="$_t" ;;
         esac
       fi
       printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
-    done
+    done <<EOF
+$_pairs
+EOF
+    # удалить строки без версии и дубли версий (разные теги → одна версия)
+    if [ -s "$_list" ]; then
+      _tmp="${_list}.dedup"
+      : > "$_tmp"
+      while IFS='|' read -r _t _v; do
+        [ -n "$_t" ] && [ -n "$_v" ] || continue
+        if ! cut -d'|' -f2- "$_tmp" 2>/dev/null | grep -qxF "$_v"; then
+          printf '%s|%s\n' "$_t" "$_v" >> "$_tmp"
+        fi
+      done < "$_list"
+      mv "$_tmp" "$_list"
+    fi
+    # сортировка: новые версии сверху
+    if [ -s "$_list" ]; then
+      _tmp="${_list}.sorted"
+      LC_ALL=C sort -t'|' -k2,2Vr "$_list" > "$_tmp" 2>/dev/null && mv "$_tmp" "$_list" || rm -f "$_tmp"
+    fi
   fi
 
   if [ ! -s "$_list" ]; then
