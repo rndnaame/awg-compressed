@@ -45,14 +45,14 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
   AWG-Manager
     [1]  официальная версия  ~13M
     [2]  UPX версия (сжатая)  ~8M
-    [6]  full версия (всё вшито)  ~72M
+    [3]  full версия (всё вшито)  ~72M
 
   AWGM-Box (Sing-Box)
-    [3]  официальная версия  ~58M
-    [4]  UPX версия (сжатая)  ~13M
+    [4]  официальная версия  ~58M
+    [5]  UPX версия (сжатая)  ~13M
 
   AWGM-Route (firc)
-    [5]  официальная версия  ~7M
+    [6]  официальная версия  ~7M
 
   прочее
     [11]  Настроить доступ через туннель
@@ -64,10 +64,10 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 |-------|------------|
 | **1** | Официальный IPK awg-manager (hoaxisr + зеркало), выбор версии |
 | **2** | UPX IPK awg-manager из топиков `awgm-*`, выбор версии |
-| **3** | Официальный бинарник AWGM-Box / sing-box (hoaxisr/awgm-box), выбор версии |
-| **4** | UPX бинарник из топиков `sb-*`, выбор версии |
-| **5** | Официальный IPK awgm-route (tags `awgm-route-*` на hoaxisr/awg-manager) |
-| **6** | Full IPK awg-manager (всё вшито: WDTT, FreeTurn, обфускаторы, usque, awgm-box, …) из [awg-full-vm](https://github.com/rndnaame/awg-full-vm); **60–120 МБ** на `/opt` |
+| **3** | Full IPK awg-manager (всё вшито: WDTT, FreeTurn, обфускаторы, usque, awgm-box, …) из [awg-full-vm](https://github.com/rndnaame/awg-full-vm); **~72 МБ** на `/opt` |
+| **4** | Официальный бинарник AWGM-Box / sing-box (hoaxisr/awgm-box), выбор версии |
+| **5** | UPX бинарник из топиков `sb-*`, выбор версии |
+| **6** | Официальный IPK awgm-route / firc (tags `awgm-route-*` на hoaxisr/awg-manager) |
 | **11** | Доступ к AWG Manager через туннель (WG / ZeroTier), встроенный модуль |
 | **88** | Удаление: AWG-Manager / AWGM-Box / AWGM-Route / полное |
 | **0** | Выход |

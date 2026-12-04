@@ -470,6 +470,31 @@ install_awg_ipk() {
   return $?
 }
 
+
+# Остановить FIRC / awgm-route runtime перед upgrade/remove
+stop_firc_runtime() {
+  printf '%b\n' "${green}→ остановка FIRC / awgm-route runtime ...${reset}"
+  [ -x /opt/etc/init.d/S99firc ] && /opt/etc/init.d/S99firc stop 2>/dev/null || true
+  [ -x /opt/etc/init.d/S99awgm-route ] && /opt/etc/init.d/S99awgm-route stop 2>/dev/null || true
+  for _p in fircd tunvless; do
+    _pids=$(pidof "$_p" 2>/dev/null || true)
+    if [ -n "$_pids" ]; then
+      # shellcheck disable=SC2086
+      kill $_pids 2>/dev/null || true
+      sleep 1
+      # shellcheck disable=SC2086
+      kill -9 $_pids 2>/dev/null || true
+    fi
+  done
+  sleep 1
+  if pidof fircd >/dev/null 2>&1 || pidof tunvless >/dev/null 2>&1; then
+    printf '%b\n' "${yellow}⚠ процессы FIRC ещё работают — может понадобиться --force-remove${reset}"
+    return 1
+  fi
+  echo "   ✓ runtime остановлен"
+  return 0
+}
+
 # Установка IPK awgm-route (официальный, hoaxisr/awg-manager tags awgm-route-*)
 # $1 = путь к .ipk, $2 = целевая версия
 install_route_ipk() {
@@ -489,20 +514,32 @@ install_route_ipk() {
     return $?
   fi
 
+  # prerm падает, если FIRC/туннели ещё запущены
+  stop_firc_runtime || true
+
   if [ "$_cur" = "$_new" ]; then
     printf '%b\n' "${green}📦 Переустановка той же версии $_new ...${reset}"
     if [ "$(yes_no "Переустановить awgm-route $_new? [y/N]: " "n")" != "1" ]; then
       echo "→ отменено"
       return 2
     fi
-    opkg_install_ipk "--force-reinstall" "$_ipk_path"
+    if ! opkg_install_ipk "--force-reinstall" "$_ipk_path"; then
+      echo "   ⚠ повтор: --force-reinstall --force-remove ..."
+      stop_firc_runtime || true
+      opkg install --force-reinstall --force-remove --force-depends --force-overwrite "$_ipk_path"
+    fi
     return $?
   fi
 
   _cmp=$(ver_cmp "$_new" "$_cur")
   if [ "$_cmp" = "1" ]; then
     printf '%b\n' "${green}📦 Обновление awgm-route: $_cur → $_new ...${reset}"
-    opkg_install_ipk "" "$_ipk_path"
+    if opkg_install_ipk "" "$_ipk_path"; then
+      return 0
+    fi
+    echo "   ⚠ prerm/upgrade не удался — повтор после stop + --force-remove ..."
+    stop_firc_runtime || true
+    opkg install --force-remove --force-depends --force-overwrite "$_ipk_path"
     return $?
   fi
 
@@ -511,7 +548,10 @@ install_route_ipk() {
     echo "→ отменено"
     return 2
   fi
-  opkg_install_ipk "--force-downgrade" "$_ipk_path"
+  if ! opkg_install_ipk "--force-downgrade" "$_ipk_path"; then
+    stop_firc_runtime || true
+    opkg install --force-downgrade --force-remove --force-depends --force-overwrite "$_ipk_path"
+  fi
   return $?
 }
 
@@ -1117,14 +1157,14 @@ run_menu() {
     echo "  AWG-Manager"
     menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
-    menu_item 6 "full версия (всё вшито)" "${SIZE_AWG_FULL_KB:-73728}"
+    menu_item 3 "full версия (всё вшито)" "${SIZE_AWG_FULL_KB:-73728}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"
-    menu_item 3 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
-    menu_item 4 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
+    menu_item 4 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
+    menu_item 5 "UPX версия (сжатая)" "${SIZE_SB_UPX_KB:-13312}"
     echo ""
     echo "  AWGM-Route (firc)"
-    menu_item 5 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
+    menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
     echo ""
     echo "  прочее"
     echo "    [11]  Настроить доступ через туннель"
@@ -1146,25 +1186,25 @@ run_menu() {
         echo ""
         ;;
       3)
-        if install_sb_official_version_select; then
+        if install_awg_full_version_select; then
           exit 0
         fi
         echo ""
         ;;
       4)
-        if install_sb_version_select; then
+        if install_sb_official_version_select; then
           exit 0
         fi
         echo ""
         ;;
       5)
-        if install_route_version_select; then
+        if install_sb_version_select; then
           exit 0
         fi
         echo ""
         ;;
       6)
-        if install_awg_full_version_select; then
+        if install_route_version_select; then
           exit 0
         fi
         echo ""
@@ -1880,8 +1920,20 @@ remove_awgm_route() {
     echo "→ отменено"
     return 0
   fi
+  stop_firc_runtime || true
   printf '%b\n' "${green}→ opkg remove awgm-route ...${reset}"
-  opkg remove awgm-route 2>/dev/null || opkg remove --force-depends awgm-route 2>/dev/null || true
+  if ! opkg remove awgm-route 2>/dev/null; then
+    echo "   ⚠ prerm не удался — --force-remove ..."
+    opkg remove --force-remove awgm-route 2>/dev/null \
+      || opkg remove --force-remove --force-depends awgm-route 2>/dev/null || true
+  fi
+  if opkg list-installed 2>/dev/null | grep -q '^awgm-route '; then
+    opkg remove --force-remove --force-depends awgm-route 2>/dev/null || true
+  fi
+  if opkg list-installed 2>/dev/null | grep -q '^awgm-route '; then
+    printf '%b\n' "${red}⚠ awgm-route всё ещё в списке пакетов${reset}"
+    return 1
+  fi
   printf '%b\n' "${green}OK: awgm-route удалён${reset}"
 }
 
