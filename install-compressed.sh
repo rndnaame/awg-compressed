@@ -1624,6 +1624,7 @@ install_route_version_select() {
 
 # Пункт [6]: full awg-manager (всё вшито) — rndnaame/awg-full-vm
 # Требует ~60–120 МБ на /opt. IPK: awg-manager_VER-full_ARCH.ipk
+# В списке — версия из имени IPK (2.21.5+home14-full), не тег full.
 install_awg_full_version_select() {
   print_submenu "AWG-Manager — full версия (всё вшито)"
   S="$ARCH_SUFFIX"
@@ -1633,38 +1634,120 @@ install_awg_full_version_select() {
   echo ""
   echo "→ Список релизов full (${FULL_REPO})..."
   API_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases?per_page=20" || true)
-  # Теги: full, full-2.21.5+home14, 2.21.5+home14-full и т.п.
-  VERSIONS=$(github_tag_list "$API_JSON" 'full')
-  if [ -z "$VERSIONS" ]; then
+
+  # Список: TAG|VERSION (TAG для download, VERSION для UI)
+  _list="/tmp/full-ver-$$.lst"
+  : > "$_list"
+
+  if [ -n "$API_JSON" ]; then
+    _tags=$(printf '%s' "$API_JSON" | grep -o '"tag_name": *"[^"]*"' | sed 's/"tag_name": *"//;s/"//g' | grep -v '^latest$' || true)
+    for _t in $_tags; do
+      [ -n "$_t" ] || continue
+      # версия из asset: awg-manager_2.21.5+home14-full_ARCH.ipk
+      _ipk=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
+      [ -z "$_ipk" ] && _ipk=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]+\\.ipk" | head -1 || true)
+      _ver=""
+      if [ -n "$_ipk" ]; then
+        _ver=$(echo "$_ipk" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
+        [ -z "$_ver" ] && _ver=$(echo "$_ipk" | sed -n 's/^awg-manager_\(.*\)_\(aarch64\|mipsel\|mips\)[^_]*\.ipk$/\1/p')
+      fi
+      # fallback по имени тега
+      if [ -z "$_ver" ]; then
+        case "$_t" in
+          full) _ver="2.21.5+home14-full" ;;
+          full-*) _ver="${_t#full-}" ;;
+          *-full) _ver="$_t" ;;
+          *) _ver="$_t" ;;
+        esac
+      fi
+      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
+    done
+  fi
+
+  if [ ! -s "$_list" ]; then
     echo "   API пуст, пробуем HTML..."
     HTML=$(fetch_text "https://github.com/${FULL_REPO}/releases" || true)
-    VERSIONS=$(echo "$HTML" | grep -oE "/${FULL_REPO}/releases/tag/[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
+    _tags=$(echo "$HTML" | grep -oE "/${FULL_REPO}/releases/tag/[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
+    for _t in $_tags; do
+      [ -n "$_t" ] || continue
+      case "$_t" in
+        full) _ver="2.21.5+home14-full" ;;
+        full-*) _ver="${_t#full-}" ;;
+        *-full) _ver="$_t" ;;
+        *) _ver="${_t}-full" ;;
+      esac
+      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
+    done
   fi
-  [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий full"; echo "   Репозиторий: https://github.com/${FULL_REPO}/releases"; return 1; }
 
-  prompt_pick_version "$VERSIONS" "$API_JSON" "" "" || return $?
-  ver_tag="$PICKED_TAG"
+  if [ ! -s "$_list" ]; then
+    rm -f "$_list"
+    echo "❌ Не удалось получить список версий full"
+    echo "   Репозиторий: https://github.com/${FULL_REPO}/releases"
+    return 1
+  fi
 
-  # Assets выбранного тега
+  echo ""
+  printf "%b\n" "${light_blue}Доступные версии:${reset}"
+  i=1
+  while IFS='|' read -r _t _v; do
+    [ -n "$_t" ] || continue
+    echo "   $i) $_v"
+    i=$((i + 1))
+  done < "$_list"
+  max=$((i - 1))
+  [ "$max" -ge 1 ] || { rm -f "$_list"; echo "❌ Пустой список версий"; return 1; }
+  echo "   (cN — changelog, напр. c2; Enter/0 — в меню)"
+
+  ver_tag=""; ver_disp=""
+  while true; do
+    c=$(ask "Номер (1-$max) или версия (Enter/0 = в меню): " "")
+    if [ -z "$c" ] || [ "$c" = "0" ]; then
+      echo "→ главное меню"
+      rm -f "$_list"
+      return 2
+    elif echo "$c" | grep -q '^[cCсС][0-9][0-9]*$'; then
+      cl_num=$(echo "$c" | sed 's/[^0-9]//g')
+      cl_tag=$(sed -n "${cl_num}p" "$_list" | cut -d'|' -f1)
+      if [ -n "$cl_tag" ]; then show_changelog "$API_JSON" "$cl_tag"
+      else echo "❌ Нет версии под номером $cl_num"; fi
+    elif echo "$c" | grep -qE '^[0-9]+$'; then
+      if [ "$c" -ge 1 ] && [ "$c" -le "$max" ]; then
+        _line=$(sed -n "${c}p" "$_list")
+        ver_tag=$(echo "$_line" | cut -d'|' -f1)
+        ver_disp=$(echo "$_line" | cut -d'|' -f2)
+        break
+      else echo "❌ Номер вне диапазона 1-$max"; fi
+    else
+      while IFS='|' read -r _t _v; do
+        [ -n "$_t" ] || continue
+        if [ "$c" = "$_v" ] || [ "$c" = "$_t" ]; then
+          ver_tag="$_t"; ver_disp="$_v"; break
+        fi
+      done < "$_list"
+      if [ -z "$ver_tag" ]; then
+        ver_tag="$c"; ver_disp="$c"
+      fi
+      break
+    fi
+  done
+  rm -f "$_list"
+
   TAG_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases/tags/${ver_tag}" || true)
   ipk_name=$(printf '%s' "$TAG_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
   if [ -z "$ipk_name" ] && [ -n "$API_JSON" ]; then
     ipk_name=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
   fi
   if [ -z "$ipk_name" ]; then
-    case "$ver_tag" in
-      full) ver_disp="2.21.5+home14-full" ;;
-      full-*) ver_disp="${ver_tag#full-}" ;;
-      *-full) ver_disp="$ver_tag" ;;
-      *) ver_disp="${ver_tag}-full" ;;
-    esac
+    [ -n "$ver_disp" ] || ver_disp="$ver_tag"
     case "$ver_disp" in
       *-full) ;;
       *) ver_disp="${ver_disp}-full" ;;
     esac
     ipk_name="awg-manager_${ver_disp}_${S}.ipk"
   else
-    ver_disp=$(echo "$ipk_name" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
+    _from_ipk=$(echo "$ipk_name" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
+    [ -n "$_from_ipk" ] && ver_disp="$_from_ipk"
     [ -z "$ver_disp" ] && ver_disp="$ver_tag"
   fi
 
@@ -1692,6 +1775,7 @@ install_awg_full_version_select() {
   rm -f "./$ipk_name"
   return 0
 }
+
 
 # ---------------------------------------------------------------------------
 # Пункт [88]: удаление компонентов
