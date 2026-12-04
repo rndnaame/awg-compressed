@@ -1809,10 +1809,21 @@ EOF
       done < "$_list"
       mv "$_tmp" "$_list"
     fi
-    # сортировка: новые версии сверху
+    # Сортировка: новые версии сверху (номер 1 = самая свежая).
+    # sort -V на роутерах может отсутствовать (BusyBox) и молча
+    # оставлять порядок API (старые релизы первыми), поэтому
+    # сортируем awk'ом по числовым частям версии.
     if [ -s "$_list" ]; then
       _tmp="${_list}.sorted"
-      LC_ALL=C sort -t'|' -k2,2Vr "$_list" > "$_tmp" 2>/dev/null && mv "$_tmp" "$_list" || rm -f "$_tmp"
+      awk '
+        {
+          v=$0; sub(/^[^|]*\|/, "", v)   # версия после тега
+          n=split(v, p, /[^0-9]+/); key=""
+          for(i=1;i<=n;i++) key=key sprintf("%06d", p[i] + 0) SUBSEP
+          print key "|" $0
+        }
+      ' "$_list" | LC_ALL=C sort -r | sed 's/^[^|]*|//' > "$_tmp" 2>/dev/null \
+        && mv "$_tmp" "$_list" || { rm -f "$_tmp"; echo "   ⚠ не удалось отсортировать, показываю как в релизах"; }
     fi
   fi
 
