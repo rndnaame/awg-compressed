@@ -377,6 +377,32 @@ show_changelog() {
 }
 
 # Предупреждение перед force-reinstall / force-downgrade
+
+# Номер changelog из ввода cN / CN / сN / СН (кириллица).
+# BusyBox grep часто не матчит UTF-8 в [сС] — поэтому без character class.
+# stdout: число или пусто
+changelog_num() {
+  _in="$1"
+  [ -n "$_in" ] || return 1
+  # латиница c/C + цифры
+  case "$_in" in
+    [cC]*)
+      _rest="${_in#[cC]}"
+      if [ -n "$_rest" ] && echo "$_rest" | grep -qE '^[0-9]+$'; then
+        echo "$_rest"
+        return 0
+      fi
+      ;;
+  esac
+  # кириллица «с»/«С» (UTF-8) — без [сС] в grep (busybox)
+  _rest=$(printf '%s' "$_in" | sed 's/^с//;s/^С//')
+  if [ -n "$_rest" ] && [ "$_rest" != "$_in" ] && echo "$_rest" | grep -qE '^[0-9]+$'; then
+    echo "$_rest"
+    return 0
+  fi
+  return 1
+}
+
 warn_force_backup() {
   echo ""
   echo "⚠ ВНИМАНИЕ: перед переустановкой или откатом версии сделайте бэкап настроек AWGM!"
@@ -1436,8 +1462,7 @@ prompt_pick_version() {
       echo "→ главное меню"
       rm -f "$_list"
       return 2
-    elif echo "$c" | grep -q '^[cCсС][0-9][0-9]*$'; then
-      cl_num=$(echo "$c" | sed 's/[^0-9]//g')
+    elif cl_num=$(changelog_num "$c"); then
       cl_tag=$(sed -n "${cl_num}p" "$_list")
       if [ -n "$cl_tag" ]; then show_changelog "$_api" "$cl_tag"
       else echo "❌ Нет версии под номером $cl_num"; fi
@@ -1790,8 +1815,7 @@ install_awg_full_version_select() {
       echo "→ главное меню"
       rm -f "$_list"
       return 2
-    elif echo "$c" | grep -q '^[cCсС][0-9][0-9]*$'; then
-      cl_num=$(echo "$c" | sed 's/[^0-9]//g')
+    elif cl_num=$(changelog_num "$c"); then
       cl_tag=$(sed -n "${cl_num}p" "$_list" | cut -d'|' -f1)
       if [ -n "$cl_tag" ]; then show_changelog "$API_JSON" "$cl_tag"
       else echo "❌ Нет версии под номером $cl_num"; fi
@@ -1810,7 +1834,10 @@ install_awg_full_version_select() {
         fi
       done < "$_list"
       if [ -z "$ver_tag" ]; then
-        ver_tag="$c"; ver_disp="$c"
+        # не принимать «с1»/мусор как тег релиза
+        echo "❌ Неизвестная версия: $c"
+        echo "   Укажите номер из списка, версию, или cN для changelog (напр. c1)"
+        continue
       fi
       break
     fi
