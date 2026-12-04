@@ -20,6 +20,7 @@ export PATH="/opt/bin:/opt/sbin:/bin:/sbin:/usr/bin:/usr/sbin:${PATH:-}"
 # Константы
 # ---------------------------------------------------------------------------
 REPO="rndnaame/awg-compressed"
+FULL_REPO="rndnaame/awg-full-vm"
 TAG="upx"
 TMP="/tmp/awg-compressed-install"
 SINGBOX_DIR="/opt/etc/awg-manager/singbox"
@@ -952,11 +953,11 @@ fetch_release_assets() {
   if [ -z "$ASSETS" ]; then
     echo "⚠ Список файлов релиза недоступен (сеть). Меню без «Доступно в релизе»."
     NEW_AWG=""; NEW_SB=""; IPK_URL=""; SB_URL=""; IPK_NAME=""; SB_NAME=""
-    # FREE-оценка: место под установку FULL (~40M на всех арх.), не размер IPK
-    SIZE_AWG_OFF_KB=40960
+    SIZE_AWG_OFF_KB=13312
     SIZE_SB_OFF_KB=59392
     SIZE_AWG_UPX_KB=8192; SIZE_SB_UPX_KB=13312
     SIZE_ROUTE_OFF_KB=7168
+    SIZE_AWG_FULL_KB=73728
     FREE_KB=$(get_free_kb)
     return 0
   fi
@@ -978,39 +979,33 @@ fetch_release_assets() {
     NEW_SB=$(echo "$SB_NAME" | sed -n -e 's/^singbox-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' -e 's/^awgm-box-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' | head -1)
   fi
 
-  # Оценки места (КБ) для меню: сколько свободно нужно на /opt.
-  # FULL awg-manager: IPK ~15–20M, после установки ~36–40M (mipsel и aarch64).
-  # В меню показываем оценку УСТАНОВЛЕННОГО размера, не «голый» IPK.
-  SIZE_AWG_OFF_KB=40960     # ~40M (типичный Installed-Size FULL)
+  # Оценки места (КБ): свободно ≈ размер пакета + запас
+  # [1] официальный awg-manager ~13M, [2] UPX ~8M, [6] full ~60–120M
+  SIZE_AWG_OFF_KB=13312     # ~13M
   SIZE_SB_OFF_KB=59392      # ~58M
   SIZE_AWG_UPX_KB=8192      # ~8M
   SIZE_SB_UPX_KB=13312      # ~13M
   SIZE_ROUTE_OFF_KB=7168    # ~7M
+  SIZE_AWG_FULL_KB=73728    # ~72M (IPK ~57–65M + запас)
 
   # UPX: реальный размер compressed-ассета из нашего релиза
   _awg_b=$(asset_size_bytes "$IPK_NAME" "$API_JSON")
   _sb_b=$(asset_size_bytes "$SB_NAME" "$API_JSON")
   if [ "${_awg_b:-0}" -gt 1000 ] 2>/dev/null; then
-    # download IPK + установка ≈ 2× файл + 1M
     SIZE_AWG_UPX_KB=$(( (_awg_b * 2 / 1024) + 1024 ))
   fi
   if [ "${_sb_b:-0}" -gt 1000 ] 2>/dev/null; then
     SIZE_SB_UPX_KB=$(( (_sb_b * 2 / 1024) + 1024 ))
   fi
 
-  # FULL: если известен размер IPK — download (IPK) + ~40M установка
-  # (15.5M IPK mipsel → после распаковки ~36–40M)
+  # Официальный: уточнить по размеру IPK с hoaxisr при наличии
   _off_ver="${NEW_AWG:-$CUR_AWG}"
   if [ -n "$_off_ver" ] && [ -n "$ARCH_SUFFIX" ]; then
     _off_name="awg-manager_${_off_ver}_${ARCH_SUFFIX}.ipk"
     _off_json=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/v${_off_ver}" 2>/dev/null || true)
     _off_b=$(asset_size_bytes "$_off_name" "$_off_json")
     if [ "${_off_b:-0}" -gt 100000 ] 2>/dev/null; then
-      _ipk_kb=$(( _off_b / 1024 ))
-      # После установки ~2.5× IPK (mipsel 15.5M → ~39M); минимум ~36M
-      _inst_kb=$(( _ipk_kb * 25 / 10 ))
-      [ "$_inst_kb" -lt 36864 ] && _inst_kb=36864
-      SIZE_AWG_OFF_KB=$(( _inst_kb + 2048 ))
+      SIZE_AWG_OFF_KB=$(( _off_b / 1024 + 2048 ))
     fi
   fi
 
@@ -1120,8 +1115,9 @@ run_menu() {
     printf '%b\n' "${yellow}Выбрать пакет для установки:${reset}"
     echo ""
     echo "  AWG-Manager"
-    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-40960}"
+    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
+    menu_item 6 "full версия (всё вшито)" "${SIZE_AWG_FULL_KB:-73728}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"
     menu_item 3 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
@@ -1135,7 +1131,7 @@ run_menu() {
     echo "    [88] Удаление компонентов"
     echo "    [0]  выход"
     echo ""
-    choice=$(ask "Выбор [0-5/11/88], Enter = выход: " "0")
+    choice=$(ask "Выбор [0-6/11/88], Enter = выход: " "0")
     case "$choice" in
       1)
         if install_awg_version_select; then
@@ -1163,6 +1159,12 @@ run_menu() {
         ;;
       5)
         if install_route_version_select; then
+          exit 0
+        fi
+        echo ""
+        ;;
+      6)
+        if install_awg_full_version_select; then
           exit 0
         fi
         echo ""
@@ -1609,6 +1611,77 @@ install_route_version_select() {
 
   if install_route_ipk "$ipk_name" "$ver_disp"; then
     echo "🎉 Установлен awgm-route $ver_disp"
+  else
+    _rc=$?
+    [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }
+    echo "⚠️ Ошибка установки"
+    rm -f "./$ipk_name"
+    return 1
+  fi
+  rm -f "./$ipk_name"
+  return 0
+}
+
+# Пункт [6]: full awg-manager (всё вшито) — rndnaame/awg-full-vm
+# Требует ~60–120 МБ на /opt. IPK: awg-manager_VER-full_ARCH.ipk
+install_awg_full_version_select() {
+  print_submenu "AWG-Manager — full версия (всё вшито)"
+  S="$ARCH_SUFFIX"
+  [ -n "$S" ] || { echo "❌ Неизвестная архитектура: $ARCH"; return 1; }
+  echo "✅ Архитектура: $A → $S"
+  echo "⚠ Требуется 60–120 МБ свободно на /opt (IPK ~57–65 МБ)."
+  echo ""
+  echo "→ Список релизов full (${FULL_REPO})..."
+  API_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases?per_page=20" || true)
+  # Теги: full, full-2.21.5+home14, 2.21.5+home14-full и т.п.
+  VERSIONS=$(github_tag_list "$API_JSON" 'full')
+  if [ -z "$VERSIONS" ]; then
+    echo "   API пуст, пробуем HTML..."
+    HTML=$(fetch_text "https://github.com/${FULL_REPO}/releases" || true)
+    VERSIONS=$(echo "$HTML" | grep -oE "/${FULL_REPO}/releases/tag/[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
+  fi
+  [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий full"; echo "   Репозиторий: https://github.com/${FULL_REPO}/releases"; return 1; }
+
+  prompt_pick_version "$VERSIONS" "$API_JSON" "" "" || return $?
+  ver_tag="$PICKED_TAG"
+
+  # Assets выбранного тега
+  TAG_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases/tags/${ver_tag}" || true)
+  ipk_name=$(printf '%s' "$TAG_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
+  if [ -z "$ipk_name" ] && [ -n "$API_JSON" ]; then
+    ipk_name=$(printf '%s' "$API_JSON" | grep -oE "awg-manager_[^\"<> ]*_${S}\\.ipk" | head -1 || true)
+  fi
+  if [ -z "$ipk_name" ]; then
+    case "$ver_tag" in
+      full) ver_disp="2.21.5+home14-full" ;;
+      full-*) ver_disp="${ver_tag#full-}" ;;
+      *-full) ver_disp="$ver_tag" ;;
+      *) ver_disp="${ver_tag}-full" ;;
+    esac
+    case "$ver_disp" in
+      *-full) ;;
+      *) ver_disp="${ver_disp}-full" ;;
+    esac
+    ipk_name="awg-manager_${ver_disp}_${S}.ipk"
+  else
+    ver_disp=$(echo "$ipk_name" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
+    [ -z "$ver_disp" ] && ver_disp="$ver_tag"
+  fi
+
+  url="https://github.com/${FULL_REPO}/releases/download/${ver_tag}/${ipk_name}"
+  echo ""
+  echo "📥 Скачивание $ver_disp ($ipk_name)..."
+  mkdir -p "$TMP"
+  cd "$TMP" || return 1
+  rm -f "$ipk_name"
+  if ! download_file "$url" "$ipk_name" 1000000; then
+    echo "❌ Ошибка скачивания $ver_disp"
+    echo "   URL: $url"
+    return 1
+  fi
+
+  if install_awg_ipk "$ipk_name" "$ver_disp"; then
+    echo "🎉 Установлен awg-manager $ver_disp (full)"
   else
     _rc=$?
     [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }

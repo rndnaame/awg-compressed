@@ -5,6 +5,7 @@ UPX-сжатые сборки **awg-manager** и **sing-box** для Keenetic + 
 | | |
 |---|---|
 | Релиз с актуальными файлами | [Releases → **Latest** (`upx`)](https://github.com/rndnaame/awg-compressed/releases/tag/upx) |
+| Full IPK (всё вшито) | [rndnaame/awg-full-vm](https://github.com/rndnaame/awg-full-vm) — пункт меню **[6]** |
 | Установщик | [`install-compressed.sh`](https://github.com/rndnaame/awg-compressed/blob/main/install-compressed.sh) |
 | Исходники | [hoaxisr/awg-manager](https://github.com/hoaxisr/awg-manager), [hoaxisr/awgm-box](https://github.com/hoaxisr/awgm-box), зеркало [repo.hoaxisr.ru](http://repo.hoaxisr.ru) |
 
@@ -44,6 +45,7 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
   AWG-Manager
     [1]  официальная версия  ~13M
     [2]  UPX версия (сжатая)  ~8M
+    [6]  full версия (всё вшито)  ~72M
 
   AWGM-Box (Sing-Box)
     [3]  официальная версия  ~58M
@@ -65,11 +67,12 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 | **3** | Официальный бинарник AWGM-Box / sing-box (hoaxisr/awgm-box), выбор версии |
 | **4** | UPX бинарник из топиков `sb-*`, выбор версии |
 | **5** | Официальный IPK awgm-route (tags `awgm-route-*` на hoaxisr/awg-manager) |
+| **6** | Full IPK awg-manager (всё вшито: WDTT, FreeTurn, обфускаторы, usque, awgm-box, …) из [awg-full-vm](https://github.com/rndnaame/awg-full-vm); **60–120 МБ** на `/opt` |
 | **11** | Доступ к AWG Manager через туннель (WG / ZeroTier), встроенный модуль |
 | **88** | Удаление: AWG-Manager / AWGM-Box / AWGM-Route / полное |
 | **0** | Выход |
 
-**Подменю версий (1–5):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
+**Подменю версий (1–6):** номер `1–N` или строка версии; `cN` — changelog; **Enter / 0** — в главное меню.  
 **Главное меню:** **Enter / [0]** — выход.
 
 При установке awg-manager: `opkg update`, зависимости (`ip-full`, `wireguard-tools`, `conntrack`), при ошибке — `--force-depends`.  
