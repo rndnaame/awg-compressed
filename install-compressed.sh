@@ -1227,7 +1227,7 @@ run_menu() {
     echo "  AWG-Manager"
     menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
-    menu_item 3 "full версия (всё вшито)" "${SIZE_AWG_FULL_KB:-73728}"
+    menu_item 3 "full (manager / route)" "${SIZE_AWG_FULL_KB:-73728}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"
     menu_item 4 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
@@ -1235,14 +1235,13 @@ run_menu() {
     echo ""
     echo "  AWGM-Route (firc)"
     menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
-    menu_item 7 "full-репо (desync и др.)" "${SIZE_ROUTE_FULL_KB:-3072}"
     echo ""
     echo "  прочее"
     echo "    [11]  Настроить доступ через туннель"
     echo "    [88] Удаление компонентов"
     echo "    [0]  выход"
     echo ""
-    choice=$(ask "Выбор [0-7/11/88], Enter = выход: " "0")
+    choice=$(ask "Выбор [0-6/11/88], Enter = выход: " "0")
     case "$choice" in
       1)
         if install_awg_version_select; then
@@ -1257,7 +1256,7 @@ run_menu() {
         echo ""
         ;;
       3)
-        if install_awg_full_version_select; then
+        if install_full_section_menu; then
           exit 0
         fi
         echo ""
@@ -1276,12 +1275,6 @@ run_menu() {
         ;;
       6)
         if install_route_version_select; then
-          exit 0
-        fi
-        echo ""
-        ;;
-      7)
-        if install_route_full_version_select; then
           exit 0
         fi
         echo ""
@@ -1742,6 +1735,42 @@ install_route_version_select() {
 # Пункт [7]: awgm-route из full-репо (rndnaame/awg-full-vm)
 # Теги вида awgm-route_0.8.0-awgm.11.desync14, IPK: awgm-route_VER_ARCH.ipk
 # ARCH = SB_ARCH_SUFFIX (aarch64-3.10 / mipsel-3.4 / mips-3.4)
+
+# Пункт [3]: подменю full-репо (AWG-Manager full + AWGM-Route из FULL_REPO)
+install_full_section_menu() {
+  while true; do
+    print_submenu "Full-репо (${FULL_REPO})"
+    echo "  [1]  AWG-Manager full (всё вшито)   ~$(kb_to_label "${SIZE_AWG_FULL_KB:-73728}")"
+    echo "  [2]  AWGM-Route (desync и др.)      ~$(kb_to_label "${SIZE_ROUTE_FULL_KB:-3072}")"
+    echo "  [0]  Назад в главное меню"
+    echo ""
+    _fc=$(ask "Выбор [0-2], Enter = назад: " "0")
+    case "$_fc" in
+      1)
+        install_awg_full_version_select
+        _rc=$?
+        [ "$_rc" = "0" ] && return 0
+        [ "$_rc" = "2" ] && continue
+        return "$_rc"
+        ;;
+      2)
+        install_route_full_version_select
+        _rc=$?
+        [ "$_rc" = "0" ] && return 0
+        [ "$_rc" = "2" ] && continue
+        return "$_rc"
+        ;;
+      0|""|n|N|q|Q)
+        return 2
+        ;;
+      *)
+        echo "Неверный выбор."
+        echo ""
+        ;;
+    esac
+  done
+}
+
 install_route_full_version_select() {
   print_submenu "AWGM-Route (firc) — full-репо (${FULL_REPO})"
 
