@@ -1235,13 +1235,14 @@ run_menu() {
     echo ""
     echo "  AWGM-Route (firc)"
     menu_item 6 "официальная версия" "${SIZE_ROUTE_OFF_KB:-7168}"
+    menu_item 7 "full-репо (desync и др.)" "${SIZE_ROUTE_FULL_KB:-3072}"
     echo ""
     echo "  прочее"
     echo "    [11]  Настроить доступ через туннель"
     echo "    [88] Удаление компонентов"
     echo "    [0]  выход"
     echo ""
-    choice=$(ask "Выбор [0-6/11/88], Enter = выход: " "0")
+    choice=$(ask "Выбор [0-7/11/88], Enter = выход: " "0")
     case "$choice" in
       1)
         if install_awg_version_select; then
@@ -1275,6 +1276,12 @@ run_menu() {
         ;;
       6)
         if install_route_version_select; then
+          exit 0
+        fi
+        echo ""
+        ;;
+      7)
+        if install_route_full_version_select; then
           exit 0
         fi
         echo ""
@@ -1720,6 +1727,170 @@ install_route_version_select() {
 
   if install_route_ipk "$ipk_name" "$ver_disp"; then
     echo "🎉 Установлен awgm-route $ver_disp"
+  else
+    _rc=$?
+    [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }
+    echo "⚠️ Ошибка установки"
+    rm -f "./$ipk_name"
+    return 1
+  fi
+  rm -f "./$ipk_name"
+  return 0
+}
+
+
+# Пункт [7]: awgm-route из full-репо (rndnaame/awg-full-vm)
+# Теги вида awgm-route_0.8.0-awgm.11.desync14, IPK: awgm-route_VER_ARCH.ipk
+# ARCH = SB_ARCH_SUFFIX (aarch64-3.10 / mipsel-3.4 / mips-3.4)
+install_route_full_version_select() {
+  print_submenu "AWGM-Route (firc) — full-репо (${FULL_REPO})"
+
+  R_ARCH="${SB_ARCH_SUFFIX}"
+  if [ -z "$R_ARCH" ]; then
+    echo "❌ Неизвестная архитектура: $ARCH"
+    return 1
+  fi
+  echo "✅ Архитектура: $A → $R_ARCH"
+  echo "Источник: https://github.com/${FULL_REPO}/releases"
+  echo ""
+
+  echo "→ Список релизов awgm-route (${FULL_REPO})..."
+  API_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases?per_page=30" || true)
+
+  # Список: TAG|VERSION (VERSION из имени IPK или тега)
+  _list="/tmp/route-full-$$.lst"
+  : > "$_list"
+
+  if [ -n "$API_JSON" ]; then
+    _tags=$(printf '%s' "$API_JSON" | grep -o '"tag_name": *"[^"]*"' | sed 's/"tag_name": *"//;s/"//g' | grep -v '^latest$' || true)
+    for _t in $_tags; do
+      [ -n "$_t" ] || continue
+      # только релизы route
+      case "$_t" in
+        awgm-route*|route*) ;;
+        *) continue ;;
+      esac
+      _ipk=$(printf '%s' "$API_JSON" | tr '{' '\n' | grep -F "\"$_t\"" -A 30 | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
+      [ -z "$_ipk" ] && _ipk=$(printf '%s' "$API_JSON" | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
+      _ver=""
+      if [ -n "$_ipk" ]; then
+        _ver=$(echo "$_ipk" | sed -n "s/^awgm-route_\\(.*\\)_${R_ARCH}\\.ipk$/\\1/p")
+      fi
+      if [ -z "$_ver" ]; then
+        case "$_t" in
+          awgm-route_*) _ver="${_t#awgm-route_}" ;;
+          awgm-route-*) _ver="${_t#awgm-route-}" ;;
+          *) _ver="$_t" ;;
+        esac
+      fi
+      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
+    done
+  fi
+
+  if [ ! -s "$_list" ]; then
+    echo "   API пуст, пробуем HTML..."
+    HTML=$(fetch_text "https://github.com/${FULL_REPO}/releases" || true)
+    _tags=$(echo "$HTML" | grep -oE "/${FULL_REPO}/releases/tag/[^\"<> ]+" | sed 's|.*/||' | grep -E 'awgm-route|route' | sort -u | sort -Vr | head -15)
+    for _t in $_tags; do
+      [ -n "$_t" ] || continue
+      case "$_t" in
+        awgm-route_*) _ver="${_t#awgm-route_}" ;;
+        awgm-route-*) _ver="${_t#awgm-route-}" ;;
+        *) _ver="$_t" ;;
+      esac
+      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
+    done
+  fi
+
+  if [ ! -s "$_list" ]; then
+    rm -f "$_list"
+    echo "❌ Не удалось получить список awgm-route из full-репо"
+    echo "   https://github.com/${FULL_REPO}/releases"
+    return 1
+  fi
+
+  # уникальные по VERSION (оставить первый тег)
+  _uniq="/tmp/route-full-u-$$.lst"
+  : > "$_uniq"
+  while IFS='|' read -r _t _v; do
+    [ -n "$_v" ] || continue
+    grep -q "|${_v}$" "$_uniq" 2>/dev/null && continue
+    printf '%s|%s\n' "$_t" "$_v" >> "$_uniq"
+  done < "$_list"
+  mv "$_uniq" "$_list"
+
+  echo ""
+  printf "%b\n" "${light_blue}Доступные версии:${reset}"
+  i=1
+  while IFS='|' read -r _t _v; do
+    [ -n "$_t" ] || continue
+    echo "   $i) $_v"
+    i=$((i + 1))
+  done < "$_list"
+  max=$((i - 1))
+  [ "$max" -ge 1 ] || { rm -f "$_list"; echo "❌ Пустой список"; return 1; }
+  echo "   (cN — changelog, напр. c1; Enter/0 — в меню)"
+
+  ver_tag=""; ver_disp=""
+  while true; do
+    c=$(ask "Номер (1-$max) или версия (Enter/0 = в меню): " "")
+    if [ -z "$c" ] || [ "$c" = "0" ]; then
+      echo "→ главное меню"
+      rm -f "$_list"
+      return 2
+    elif cl_num=$(changelog_num "$c"); then
+      cl_tag=$(sed -n "${cl_num}p" "$_list" | cut -d'|' -f1)
+      if [ -n "$cl_tag" ]; then show_changelog "$API_JSON" "$cl_tag"
+      else echo "❌ Нет версии под номером $cl_num"; fi
+    elif echo "$c" | grep -qE '^[0-9]+$'; then
+      if [ "$c" -ge 1 ] && [ "$c" -le "$max" ]; then
+        _line=$(sed -n "${c}p" "$_list")
+        ver_tag=$(echo "$_line" | cut -d'|' -f1)
+        ver_disp=$(echo "$_line" | cut -d'|' -f2)
+        break
+      else echo "❌ Номер вне диапазона 1-$max"; fi
+    else
+      while IFS='|' read -r _t _v; do
+        [ -n "$_t" ] || continue
+        if [ "$c" = "$_v" ] || [ "$c" = "$_t" ]; then
+          ver_tag="$_t"; ver_disp="$_v"; break
+        fi
+      done < "$_list"
+      if [ -z "$ver_tag" ]; then
+        echo "❌ Неизвестная версия: $c"
+        continue
+      fi
+      break
+    fi
+  done
+  rm -f "$_list"
+
+  [ -n "$ver_disp" ] || ver_disp="$ver_tag"
+  ipk_name="awgm-route_${ver_disp}_${R_ARCH}.ipk"
+  url="https://github.com/${FULL_REPO}/releases/download/${ver_tag}/${ipk_name}"
+
+  # уточнить имя IPK из API тега
+  TAG_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases/tags/${ver_tag}" || true)
+  if [ -n "$TAG_JSON" ]; then
+    _found=$(printf '%s' "$TAG_JSON" | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
+    [ -n "$_found" ] && ipk_name="$_found"
+    url="https://github.com/${FULL_REPO}/releases/download/${ver_tag}/${ipk_name}"
+  fi
+
+  echo ""
+  echo "📥 Скачивание $ver_disp ($ipk_name)..."
+  mkdir -p "$TMP"
+  cd "$TMP" || return 1
+  rm -f "$ipk_name"
+  if ! download_file "$url" "$ipk_name" 100000; then
+    echo "❌ Ошибка скачивания $ver_disp"
+    echo "   URL: $url"
+    return 1
+  fi
+
+  # install_route_ipk сам вызывает stop_firc_runtime / start_firc_runtime
+  if install_route_ipk "$ipk_name" "$ver_disp"; then
+    echo "🎉 Установлен awgm-route $ver_disp (full-репо)"
   else
     _rc=$?
     [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }
