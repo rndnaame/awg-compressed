@@ -1777,22 +1777,16 @@ install_awg_full_version_select() {
     while IFS='|' read -r _t _ipk; do
       [ -n "$_t" ] || continue
       [ "$_t" = "latest" ] && continue
+      # только awg-manager full; awgm-route и прочее — не в этом меню
+      case "$_t" in
+        awgm-route*|awgm_route*|route-*) continue ;;
+      esac
       [ "$_ipk" = "__NONE__" ] && _ipk=""
-      _ver=""
-      if [ -n "$_ipk" ]; then
-        _ver=$(echo "$_ipk" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
-        [ -z "$_ver" ] && _ver=$(echo "$_ipk" | sed -n 's/^awg-manager_\(.*\)_\(aarch64\|mipsel\|mips\)[^_]*\.ipk$/\1/p')
-      fi
-      # fallback по имени тега
-      if [ -z "$_ver" ]; then
-        case "$_t" in
-          full) _ver="2.21.5+home14-full" ;;
-          full-*) _ver="${_t#full-}" ;;
-          awg-manager_*) _ver=$(echo "$_t" | sed 's/^awg-manager_//; s/_/+/') ;;
-          *-full) _ver="$_t" ;;
-          *) _ver="$_t" ;;
-        esac
-      fi
+      # без IPK awg-manager_* — пропускаем (чужой релиз в том же репо)
+      [ -z "$_ipk" ] && continue
+      _ver=$(echo "$_ipk" | sed -n "s/^awg-manager_\\(.*\\)_${S}\\.ipk$/\\1/p")
+      [ -z "$_ver" ] && _ver=$(echo "$_ipk" | sed -n 's/^awg-manager_\(.*\)_\(aarch64\|mipsel\|mips\)[^_]*\.ipk$/\1/p')
+      [ -z "$_ver" ] && continue
       printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
     done <<EOF
 $_pairs
@@ -1834,10 +1828,12 @@ EOF
     for _t in $_tags; do
       [ -n "$_t" ] || continue
       case "$_t" in
+        awgm-route*|awgm_route*|route-*) continue ;;
         full) _ver="2.21.5+home14-full" ;;
         full-*) _ver="${_t#full-}" ;;
-        *-full) _ver="$_t" ;;
-        *) _ver="${_t}-full" ;;
+        awg-manager_*) _ver=$(echo "$_t" | sed 's/^awg-manager_//; s/_/+/g') ;;
+        *-full*|*-full) _ver="$_t" ;;
+        *) continue ;;
       esac
       printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
     done
