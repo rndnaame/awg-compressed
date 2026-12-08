@@ -1566,10 +1566,8 @@ install_awg_version_select() {
       | sed 's/^awg-manager_//;s/_aarch64-3\.10-kn\.ipk$//' || true)
   fi
 
+  # порядок: крайний stable → dev → остальные stable
   VERSIONS=""
-  if [ -n "$DEV_VER" ]; then
-    VERSIONS="${DEV_VER}|dev"
-  fi
   _first=1
   for _t in $_stable; do
     [ -n "$_t" ] || continue
@@ -1578,14 +1576,20 @@ install_awg_version_select() {
       continue
     fi
     if [ "$_first" = "1" ]; then
-      VERSIONS="${VERSIONS}
-${_t}|stable"
+      VERSIONS="${_t}|stable"
+      if [ -n "$DEV_VER" ]; then
+        VERSIONS="${VERSIONS}
+${DEV_VER}|dev"
+      fi
       _first=0
     else
       VERSIONS="${VERSIONS}
 ${_t}|other"
     fi
   done
+  if [ "$_first" = "1" ] && [ -n "$DEV_VER" ]; then
+    VERSIONS="${DEV_VER}|dev"
+  fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
   [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "v" "" || return $?
@@ -1636,28 +1640,37 @@ install_awg_upx_version_select() {
     _tags=$(echo "$HTML" | grep -oE "/${REPO}/releases/tag/awgm-[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
   fi
   [ -n "$_tags" ] || { echo "❌ Не удалось получить список версий awg-manager UPX"; return 1; }
-  VERSIONS=""
-  _first_st=1
+  # порядок: крайний stable → все dev (+r) → остальные
+  _st_list=""
+  _dev_list=""
   for _t in $_tags; do
     [ -n "$_t" ] || continue
     _disp=${_t#awgm-}
     case "$_disp" in
-      *+*)
-        VERSIONS="${VERSIONS}
-${_t}|dev"
-        ;;
-      *)
-        if [ "$_first_st" = "1" ]; then
-          VERSIONS="${VERSIONS}
-${_t}|stable"
-          _first_st=0
-        else
-          VERSIONS="${VERSIONS}
-${_t}|other"
-        fi
-        ;;
+      *+*) _dev_list="${_dev_list}
+${_t}|dev" ;;
+      *)   _st_list="${_st_list}
+${_t}" ;;
     esac
   done
+  VERSIONS=""
+  _first_st=1
+  for _t in $_st_list; do
+    [ -n "$_t" ] || continue
+    if [ "$_first_st" = "1" ]; then
+      VERSIONS="${_t}|stable"
+      if [ -n "$_dev_list" ]; then
+        VERSIONS="${VERSIONS}${_dev_list}"
+      fi
+      _first_st=0
+    else
+      VERSIONS="${VERSIONS}
+${_t}|other"
+    fi
+  done
+  if [ "$_first_st" = "1" ] && [ -n "$_dev_list" ]; then
+    VERSIONS=$(printf '%s\n' "$_dev_list" | sed '/^$/d')
+  fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
   prompt_pick_version "$VERSIONS" "$API_JSON" "awgm-" "awgm-" || return $?
   ver_tag="$PICKED_TAG"; ver_disp=${ver_tag#awgm-}
