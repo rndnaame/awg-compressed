@@ -1063,9 +1063,9 @@ fetch_release_assets() {
   if [ -z "$ASSETS" ]; then
     echo "⚠ Список файлов релиза недоступен (сеть). Меню без «Доступно в релизе»."
     NEW_AWG=""; NEW_SB=""; IPK_URL=""; SB_URL=""; IPK_NAME=""; SB_NAME=""
-    SIZE_AWG_OFF_KB=13312
+    SIZE_AWG_OFF_KB=46080
     SIZE_SB_OFF_KB=59392
-    SIZE_AWG_UPX_KB=8192; SIZE_SB_UPX_KB=13312
+    SIZE_AWG_UPX_KB=11264; SIZE_SB_UPX_KB=13312
     SIZE_ROUTE_OFF_KB=7168
     SIZE_AWG_FULL_KB=73728
     FREE_KB=$(get_free_kb)
@@ -1090,10 +1090,10 @@ fetch_release_assets() {
   fi
 
   # Оценки места (КБ): свободно ≈ размер пакета + запас
-  # [1] официальный awg-manager ~13M, [2] UPX ~8M, [6] full ~60–120M
-  SIZE_AWG_OFF_KB=13312     # ~13M
+  # [1] официальный awg-manager ~45M, [2] UPX ~11M, [6] full ~60–120M
+  SIZE_AWG_OFF_KB=46080     # ~45M
   SIZE_SB_OFF_KB=59392      # ~58M
-  SIZE_AWG_UPX_KB=8192      # ~8M
+  SIZE_AWG_UPX_KB=11264     # ~11M
   SIZE_SB_UPX_KB=13312      # ~13M
   SIZE_ROUTE_OFF_KB=7168    # ~7M
   SIZE_AWG_FULL_KB=73728    # ~72M (IPK ~57–65M + запас)
@@ -1225,8 +1225,8 @@ run_menu() {
     printf '%b\n' "${yellow}Выбрать пакет для установки:${reset}"
     echo ""
     echo "  AWG-Manager"
-    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
-    menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
+    menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-46080}"
+    menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-11264}"
     menu_item 3 "full (manager / route)" "${SIZE_AWG_FULL_KB:-73728}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"

@@ -43,8 +43,8 @@ wget -qO- https://raw.githubusercontent.com/rndnaame/awg-compressed/main/install
 Выбрать пакет для установки:
 
   AWG-Manager
-    [1]  официальная версия  ~13M
-    [2]  UPX версия (сжатая)  ~8M
+    [1]  официальная версия  ~45M
+    [2]  UPX версия (сжатая)  ~11M
     [3]  full версия (всё вшито)  ~72M
 
   AWGM-Box (Sing-Box)
