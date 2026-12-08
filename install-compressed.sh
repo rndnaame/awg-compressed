@@ -1227,7 +1227,7 @@ run_menu() {
     echo "  AWG-Manager"
     menu_item 1 "официальная версия" "${SIZE_AWG_OFF_KB:-13312}"
     menu_item 2 "UPX версия (сжатая)" "${SIZE_AWG_UPX_KB:-8192}"
-    menu_item 3 "full (manager / route)" "${SIZE_AWG_FULL_KB:-73728}"
+    menu_item 3 "full версия (всё вшито)" "${SIZE_AWG_FULL_KB:-73728}"
     echo ""
     echo "  AWGM-Box (Sing-Box)"
     menu_item 4 "официальная версия" "${SIZE_SB_OFF_KB:-59392}"
@@ -1256,7 +1256,7 @@ run_menu() {
         echo ""
         ;;
       3)
-        if install_full_section_menu; then
+        if install_awg_full_version_select; then
           exit 0
         fi
         echo ""
@@ -1434,6 +1434,7 @@ github_tag_list() {
 }
 
 # $1=tags  $2=API_JSON  $3=strip_prefix  $4=tag_prefix → PICKED_TAG; 2=назад
+# tag|stable (зелёный крайний), tag|dev (жёлтый), иначе без цвета
 prompt_pick_version() {
   _versions="$1"
   _api="$2"
@@ -1442,15 +1443,48 @@ prompt_pick_version() {
   PICKED_TAG=""
   [ -n "$_versions" ] || return 1
   _list="/tmp/ver-pick-$$.lst"
-  echo "$_versions" > "$_list"
+  _raw="/tmp/ver-pick-raw-$$.lst"
+  : > "$_list"
+  : > "$_raw"
+  echo "$_versions" | while read -r _line; do
+    [ -n "$_line" ] || continue
+    case "$_line" in
+      *\|*) printf '%s\n' "$_line" >> "$_raw" ;;
+      *)    printf '%s\n' "${_line}|other" >> "$_raw" ;;
+    esac
+  done
+  _first_stable=""
+  while IFS='|' read -r _t _k; do
+    [ -n "$_t" ] || continue
+    if [ "$_k" = "stable" ] && [ -z "$_first_stable" ]; then
+      _first_stable="$_t"
+    fi
+    printf '%s|%s\n' "$_t" "$_k" >> "$_list"
+  done < "$_raw"
+  rm -f "$_raw"
+
   echo ""
   printf "%b\n" "${light_blue}Доступные версии:${reset}"
   i=1
-  while read -r v; do
+  while IFS='|' read -r v _kind; do
     [ -n "$v" ] || continue
     _disp="$v"
     [ -n "$_strip" ] && _disp="${v#$_strip}"
-    echo "   $i) $_disp"
+    case "$_kind" in
+      stable)
+        if [ "$v" = "$_first_stable" ]; then
+          printf '%b\n' "   ${green}$i) ${_disp}${reset}"
+        else
+          echo "   $i) $_disp"
+        fi
+        ;;
+      dev)
+        printf '%b\n' "   ${yellow}$i) ${_disp}  [dev]${reset}"
+        ;;
+      *)
+        echo "   $i) $_disp"
+        ;;
+    esac
     i=$((i + 1))
   done < "$_list"
   max=$((i - 1))
@@ -1463,12 +1497,12 @@ prompt_pick_version() {
       rm -f "$_list"
       return 2
     elif cl_num=$(changelog_num "$c"); then
-      cl_tag=$(sed -n "${cl_num}p" "$_list")
+      cl_tag=$(sed -n "${cl_num}p" "$_list" | cut -d'|' -f1)
       if [ -n "$cl_tag" ]; then show_changelog "$_api" "$cl_tag"
       else echo "❌ Нет версии под номером $cl_num"; fi
     elif echo "$c" | grep -qE '^[0-9]+$'; then
       if [ "$c" -ge 1 ] && [ "$c" -le "$max" ]; then
-        PICKED_TAG=$(sed -n "${c}p" "$_list"); break
+        PICKED_TAG=$(sed -n "${c}p" "$_list" | cut -d'|' -f1); break
       else echo "❌ Номер вне диапазона 1-$max"; fi
     else
       if [ -n "$_pfx" ]; then
@@ -1516,26 +1550,64 @@ install_awg_version_select() {
   mkdir -p /opt/etc/opkg
   echo "src/gz hoaxisr http://repo.hoaxisr.ru/$R" > /opt/etc/opkg/awg_manager.conf
   echo "✅ Репозиторий: http://repo.hoaxisr.ru/$R"
-  echo "→ Список релизов hoaxisr/awg-manager..."
-  API_JSON=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases?per_page=15" || true)
-  VERSIONS=$(github_tag_list "$API_JSON" '^[vV]?[0-9]')
-  if [ -z "$VERSIONS" ]; then
+  echo "→ Список релизов hoaxisr/awg-manager (stable + Development)..."
+  API_JSON=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases?per_page=20" || true)
+  _stable=$(github_tag_list "$API_JSON" '^[vV]?[0-9]+\.[0-9]')
+  if [ -z "$_stable" ]; then
     echo "   API пуст, пробуем HTML..."
     HTML=$(fetch_text "https://github.com/hoaxisr/awg-manager/releases" || true)
-    VERSIONS=$(echo "$HTML" | grep -oE '/hoaxisr/awg-manager/releases/tag/v[0-9][^"<> ]+' | sed 's|.*/||' | sort -u | sort -Vr | head -12)
+    _stable=$(echo "$HTML" | grep -oE '/hoaxisr/awg-manager/releases/tag/v[0-9][^"<> ]+' | sed 's|.*/||' | sort -u | sort -Vr | head -12)
   fi
+  DEV_JSON=$(fetch_github_api "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/latest" || true)
+  DEV_VER=$(printf '%s' "$DEV_JSON" | grep -oE "awg-manager_[^\"_]+_${S}\\.ipk" | head -1 \
+    | sed "s/^awg-manager_//;s/_${S}\\.ipk$//" || true)
+  if [ -z "$DEV_VER" ]; then
+    DEV_VER=$(printf '%s' "$DEV_JSON" | grep -oE 'awg-manager_[^"_]+_aarch64-3\.10-kn\.ipk' | head -1 \
+      | sed 's/^awg-manager_//;s/_aarch64-3\.10-kn\.ipk$//' || true)
+  fi
+
+  VERSIONS=""
+  if [ -n "$DEV_VER" ]; then
+    VERSIONS="${DEV_VER}|dev"
+  fi
+  _first=1
+  for _t in $_stable; do
+    [ -n "$_t" ] || continue
+    _v=${_t#v}
+    if [ -n "$DEV_VER" ] && [ "$_v" = "$DEV_VER" ]; then
+      continue
+    fi
+    if [ "$_first" = "1" ]; then
+      VERSIONS="${VERSIONS}
+${_t}|stable"
+      _first=0
+    else
+      VERSIONS="${VERSIONS}
+${_t}|other"
+    fi
+  done
+  VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
   [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "v" "" || return $?
   ver=${PICKED_TAG#v}
   ipk_name="awg-manager_${ver}_${S}.ipk"
   url="https://github.com/hoaxisr/awg-manager/releases/download/v${ver}/${ipk_name}"
+  if [ -n "$DEV_VER" ] && [ "$ver" = "$DEV_VER" ]; then
+    url="https://github.com/hoaxisr/awg-manager/releases/download/latest/${ipk_name}"
+  else
+    case "$ver" in
+      *+*) url="https://github.com/hoaxisr/awg-manager/releases/download/latest/${ipk_name}" ;;
+    esac
+  fi
   url_mirror="http://repo.hoaxisr.ru/${R}/${ipk_name}"
-  echo ""; echo "📥 Скачивание v$ver ($ipk_name)..."
+  echo ""; echo "📥 Скачивание $ver ($ipk_name)..."
   cd /tmp || return 1; rm -f "$ipk_name"
   if ! download_file "$url" "$ipk_name" 100000; then
-    echo "   GitHub не удалось — пробуем зеркало..."
+    echo "   GitHub не удалось — пробуем зеркало / latest..."
     if ! download_file "$url_mirror" "$ipk_name" 100000; then
-      echo "❌ Ошибка скачивания v$ver"; return 1
+      if ! download_file "https://github.com/hoaxisr/awg-manager/releases/download/latest/${ipk_name}" "$ipk_name" 100000; then
+        echo "❌ Ошибка скачивания $ver"; return 1
+      fi
     fi
   fi
   if install_awg_ipk "$ipk_name" "$ver"; then
@@ -1557,13 +1629,36 @@ install_awg_upx_version_select() {
   echo "✅ Архитектура: $A → $S"
   echo "→ Список релизов awg-manager (UPX) из ${REPO}..."
   API_JSON=$(fetch_github_api "https://api.github.com/repos/${REPO}/releases?per_page=40" || true)
-  VERSIONS=$(github_tag_list "$API_JSON" '^awgm-')
-  if [ -z "$VERSIONS" ]; then
+  _tags=$(github_tag_list "$API_JSON" '^awgm-')
+  if [ -z "$_tags" ]; then
     echo "   API пуст, пробуем HTML..."
     HTML=$(fetch_text "https://github.com/${REPO}/releases" || true)
-    VERSIONS=$(echo "$HTML" | grep -oE "/${REPO}/releases/tag/awgm-[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
+    _tags=$(echo "$HTML" | grep -oE "/${REPO}/releases/tag/awgm-[^\"<> ]+" | sed 's|.*/||' | sort -u | sort -Vr | head -15)
   fi
-  [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий awg-manager UPX"; return 1; }
+  [ -n "$_tags" ] || { echo "❌ Не удалось получить список версий awg-manager UPX"; return 1; }
+  VERSIONS=""
+  _first_st=1
+  for _t in $_tags; do
+    [ -n "$_t" ] || continue
+    _disp=${_t#awgm-}
+    case "$_disp" in
+      *+*)
+        VERSIONS="${VERSIONS}
+${_t}|dev"
+        ;;
+      *)
+        if [ "$_first_st" = "1" ]; then
+          VERSIONS="${VERSIONS}
+${_t}|stable"
+          _first_st=0
+        else
+          VERSIONS="${VERSIONS}
+${_t}|other"
+        fi
+        ;;
+    esac
+  done
+  VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
   prompt_pick_version "$VERSIONS" "$API_JSON" "awgm-" "awgm-" || return $?
   ver_tag="$PICKED_TAG"; ver_disp=${ver_tag#awgm-}
   ipk_name="awg-manager_${ver_disp}_${S}_compressed.ipk"
@@ -1720,206 +1815,6 @@ install_route_version_select() {
 
   if install_route_ipk "$ipk_name" "$ver_disp"; then
     echo "🎉 Установлен awgm-route $ver_disp"
-  else
-    _rc=$?
-    [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }
-    echo "⚠️ Ошибка установки"
-    rm -f "./$ipk_name"
-    return 1
-  fi
-  rm -f "./$ipk_name"
-  return 0
-}
-
-
-# Пункт [7]: awgm-route из full-репо (rndnaame/awg-full-vm)
-# Теги вида awgm-route_0.8.0-awgm.11.desync14, IPK: awgm-route_VER_ARCH.ipk
-# ARCH = SB_ARCH_SUFFIX (aarch64-3.10 / mipsel-3.4 / mips-3.4)
-
-# Пункт [3]: подменю full-репо (AWG-Manager full + AWGM-Route из FULL_REPO)
-install_full_section_menu() {
-  while true; do
-    print_submenu "Full-репо (${FULL_REPO})"
-    echo "  [1]  AWG-Manager full (всё вшито)   ~$(kb_to_label "${SIZE_AWG_FULL_KB:-73728}")"
-    echo "  [2]  AWGM-Route (desync и др.)      ~$(kb_to_label "${SIZE_ROUTE_FULL_KB:-3072}")"
-    echo "  [0]  Назад в главное меню"
-    echo ""
-    _fc=$(ask "Выбор [0-2], Enter = назад: " "0")
-    case "$_fc" in
-      1)
-        install_awg_full_version_select
-        _rc=$?
-        [ "$_rc" = "0" ] && return 0
-        [ "$_rc" = "2" ] && continue
-        return "$_rc"
-        ;;
-      2)
-        install_route_full_version_select
-        _rc=$?
-        [ "$_rc" = "0" ] && return 0
-        [ "$_rc" = "2" ] && continue
-        return "$_rc"
-        ;;
-      0|""|n|N|q|Q)
-        return 2
-        ;;
-      *)
-        echo "Неверный выбор."
-        echo ""
-        ;;
-    esac
-  done
-}
-
-install_route_full_version_select() {
-  print_submenu "AWGM-Route (firc) — full-репо (${FULL_REPO})"
-
-  R_ARCH="${SB_ARCH_SUFFIX}"
-  if [ -z "$R_ARCH" ]; then
-    echo "❌ Неизвестная архитектура: $ARCH"
-    return 1
-  fi
-  echo "✅ Архитектура: $A → $R_ARCH"
-  echo "Источник: https://github.com/${FULL_REPO}/releases"
-  echo ""
-
-  echo "→ Список релизов awgm-route (${FULL_REPO})..."
-  API_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases?per_page=30" || true)
-
-  # Список: TAG|VERSION (VERSION из имени IPK или тега)
-  _list="/tmp/route-full-$$.lst"
-  : > "$_list"
-
-  if [ -n "$API_JSON" ]; then
-    _tags=$(printf '%s' "$API_JSON" | grep -o '"tag_name": *"[^"]*"' | sed 's/"tag_name": *"//;s/"//g' | grep -v '^latest$' || true)
-    for _t in $_tags; do
-      [ -n "$_t" ] || continue
-      # только релизы route
-      case "$_t" in
-        awgm-route*|route*) ;;
-        *) continue ;;
-      esac
-      _ipk=$(printf '%s' "$API_JSON" | tr '{' '\n' | grep -F "\"$_t\"" -A 30 | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
-      [ -z "$_ipk" ] && _ipk=$(printf '%s' "$API_JSON" | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
-      _ver=""
-      if [ -n "$_ipk" ]; then
-        _ver=$(echo "$_ipk" | sed -n "s/^awgm-route_\\(.*\\)_${R_ARCH}\\.ipk$/\\1/p")
-      fi
-      if [ -z "$_ver" ]; then
-        case "$_t" in
-          awgm-route_*) _ver="${_t#awgm-route_}" ;;
-          awgm-route-*) _ver="${_t#awgm-route-}" ;;
-          *) _ver="$_t" ;;
-        esac
-      fi
-      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
-    done
-  fi
-
-  if [ ! -s "$_list" ]; then
-    echo "   API пуст, пробуем HTML..."
-    HTML=$(fetch_text "https://github.com/${FULL_REPO}/releases" || true)
-    _tags=$(echo "$HTML" | grep -oE "/${FULL_REPO}/releases/tag/[^\"<> ]+" | sed 's|.*/||' | grep -E 'awgm-route|route' | sort -u | sort -Vr | head -15)
-    for _t in $_tags; do
-      [ -n "$_t" ] || continue
-      case "$_t" in
-        awgm-route_*) _ver="${_t#awgm-route_}" ;;
-        awgm-route-*) _ver="${_t#awgm-route-}" ;;
-        *) _ver="$_t" ;;
-      esac
-      printf '%s|%s\n' "$_t" "$_ver" >> "$_list"
-    done
-  fi
-
-  if [ ! -s "$_list" ]; then
-    rm -f "$_list"
-    echo "❌ Не удалось получить список awgm-route из full-репо"
-    echo "   https://github.com/${FULL_REPO}/releases"
-    return 1
-  fi
-
-  # уникальные по VERSION (оставить первый тег)
-  _uniq="/tmp/route-full-u-$$.lst"
-  : > "$_uniq"
-  while IFS='|' read -r _t _v; do
-    [ -n "$_v" ] || continue
-    grep -q "|${_v}$" "$_uniq" 2>/dev/null && continue
-    printf '%s|%s\n' "$_t" "$_v" >> "$_uniq"
-  done < "$_list"
-  mv "$_uniq" "$_list"
-
-  echo ""
-  printf "%b\n" "${light_blue}Доступные версии:${reset}"
-  i=1
-  while IFS='|' read -r _t _v; do
-    [ -n "$_t" ] || continue
-    echo "   $i) $_v"
-    i=$((i + 1))
-  done < "$_list"
-  max=$((i - 1))
-  [ "$max" -ge 1 ] || { rm -f "$_list"; echo "❌ Пустой список"; return 1; }
-  echo "   (cN — changelog, напр. c1; Enter/0 — в меню)"
-
-  ver_tag=""; ver_disp=""
-  while true; do
-    c=$(ask "Номер (1-$max) или версия (Enter/0 = в меню): " "")
-    if [ -z "$c" ] || [ "$c" = "0" ]; then
-      echo "→ главное меню"
-      rm -f "$_list"
-      return 2
-    elif cl_num=$(changelog_num "$c"); then
-      cl_tag=$(sed -n "${cl_num}p" "$_list" | cut -d'|' -f1)
-      if [ -n "$cl_tag" ]; then show_changelog "$API_JSON" "$cl_tag"
-      else echo "❌ Нет версии под номером $cl_num"; fi
-    elif echo "$c" | grep -qE '^[0-9]+$'; then
-      if [ "$c" -ge 1 ] && [ "$c" -le "$max" ]; then
-        _line=$(sed -n "${c}p" "$_list")
-        ver_tag=$(echo "$_line" | cut -d'|' -f1)
-        ver_disp=$(echo "$_line" | cut -d'|' -f2)
-        break
-      else echo "❌ Номер вне диапазона 1-$max"; fi
-    else
-      while IFS='|' read -r _t _v; do
-        [ -n "$_t" ] || continue
-        if [ "$c" = "$_v" ] || [ "$c" = "$_t" ]; then
-          ver_tag="$_t"; ver_disp="$_v"; break
-        fi
-      done < "$_list"
-      if [ -z "$ver_tag" ]; then
-        echo "❌ Неизвестная версия: $c"
-        continue
-      fi
-      break
-    fi
-  done
-  rm -f "$_list"
-
-  [ -n "$ver_disp" ] || ver_disp="$ver_tag"
-  ipk_name="awgm-route_${ver_disp}_${R_ARCH}.ipk"
-  url="https://github.com/${FULL_REPO}/releases/download/${ver_tag}/${ipk_name}"
-
-  # уточнить имя IPK из API тега
-  TAG_JSON=$(fetch_github_api "https://api.github.com/repos/${FULL_REPO}/releases/tags/${ver_tag}" || true)
-  if [ -n "$TAG_JSON" ]; then
-    _found=$(printf '%s' "$TAG_JSON" | grep -oE "awgm-route_[^\"<> ]*_${R_ARCH}\\.ipk" | head -1 || true)
-    [ -n "$_found" ] && ipk_name="$_found"
-    url="https://github.com/${FULL_REPO}/releases/download/${ver_tag}/${ipk_name}"
-  fi
-
-  echo ""
-  echo "📥 Скачивание $ver_disp ($ipk_name)..."
-  mkdir -p "$TMP"
-  cd "$TMP" || return 1
-  rm -f "$ipk_name"
-  if ! download_file "$url" "$ipk_name" 100000; then
-    echo "❌ Ошибка скачивания $ver_disp"
-    echo "   URL: $url"
-    return 1
-  fi
-
-  # install_route_ipk сам вызывает stop_firc_runtime / start_firc_runtime
-  if install_route_ipk "$ipk_name" "$ver_disp"; then
-    echo "🎉 Установлен awgm-route $ver_disp (full-репо)"
   else
     _rc=$?
     [ "$_rc" = "2" ] && { rm -f "./$ipk_name"; return 2; }

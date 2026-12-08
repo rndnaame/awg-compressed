@@ -31,10 +31,13 @@ jobs:
             echo "skip_sb=true"
             echo "refresh_latest=false"
             echo "awg_ver="
+            echo "awg_dev_ver="
             echo "sb_ver="
             echo "awg_tag="
+            echo "awg_dev_tag="
             echo "sb_tag="
             echo "awg_name="
+            echo "awg_dev_name="
             echo "sb_name="
             echo "rolling_name=Latest"
           } >> "$GITHUB_OUTPUT"
@@ -81,22 +84,21 @@ jobs:
           MIRROR_AWG_VER="$AWG_VER"
           echo "  AWG с зеркала: ${MIRROR_AWG_VER:-none}"
 
-          # 2) GitHub releases hoaxisr/awg-manager — не ждём зеркало
-          # Берём последний tag vN.N.N (не draft); prerelease пропускаем, если есть stable
+          # 2) GitHub releases hoaxisr/awg-manager — stable (не draft, не prerelease, tag vN.N.N)
           GH_AWG_VER=$(
             curl_m -H "Authorization: Bearer ${GITHUB_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/hoaxisr/awg-manager/releases?per_page=20" \
-            | jq -r '.[] | select(.draft==false) | .tag_name' \
-            | sed 's/^v//' | grep -E '^[0-9]' | sort -V | tail -1 || true
+            | jq -r '.[] | select(.draft==false and .prerelease==false) | .tag_name' \
+            | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]' | sort -V | tail -1 || true
           )
-          echo "  AWG с GitHub: ${GH_AWG_VER:-none}"
+          echo "  AWG с GitHub (stable): ${GH_AWG_VER:-none}"
 
-          # Выбираем max(mirror, github)
+          # Выбираем max(mirror, github stable)
           if [ -n "$GH_AWG_VER" ]; then
             if [ -z "$AWG_VER" ] || [ "$(printf '%s\n%s\n' "$AWG_VER" "$GH_AWG_VER" | sort -V | tail -1)" = "$GH_AWG_VER" ]; then
               if [ "$GH_AWG_VER" != "$AWG_VER" ]; then
-                echo "  → берём GitHub $GH_AWG_VER (новее зеркала ${AWG_VER:-—})"
+                echo "  → берём GitHub stable $GH_AWG_VER (новее зеркала ${AWG_VER:-—})"
                 AWG_VER="$GH_AWG_VER"
                 : > /tmp/wanted.txt
                 : > /tmp/wanted_src.txt
@@ -111,6 +113,36 @@ jobs:
                 done
               fi
             fi
+          fi
+
+          # 2b) Development build — tag "latest" (Pre-release)
+          # Версия в имени: awg-manager_2.21.4+r6_ARCH.ipk
+          GH_AWG_DEV_VER=$(
+            curl_m -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/latest" \
+            | jq -r '.assets[].name // empty' \
+            | grep -oE 'awg-manager_[^_]+_aarch64-3\.10-kn\.ipk' \
+            | sed 's/^awg-manager_//;s/_aarch64-3\.10-kn\.ipk$//' \
+            | head -1 || true
+          )
+          echo "  AWG Development (tag latest): ${GH_AWG_DEV_VER:-none}"
+          AWG_DEV_VER=""
+          if [ -n "$GH_AWG_DEV_VER" ] && [ "$GH_AWG_DEV_VER" != "$AWG_VER" ]; then
+            AWG_DEV_VER="$GH_AWG_DEV_VER"
+            for pair in "aarch64-k3.10|aarch64-3.10-kn" "mipsel-k3.4|mipsel-3.4-kn" "mips-k3.4|mips-3.4-kn"; do
+              path="${pair%%|*}"
+              suffix="${pair##*|}"
+              ipk="awg-manager_${AWG_DEV_VER}_${suffix}.ipk"
+              want="${ipk%.ipk}_compressed.ipk"
+              if ! grep -qxF "$want" /tmp/wanted.txt 2>/dev/null; then
+                echo "  IPK (dev/latest): $ipk => $want"
+                echo "$want" >> /tmp/wanted.txt
+                echo "ipk|github-latest|$path|$ipk|$want" >> /tmp/wanted_src.txt
+              fi
+            done
+          elif [ -n "$GH_AWG_DEV_VER" ] && [ "$GH_AWG_DEV_VER" = "$AWG_VER" ]; then
+            echo "  (dev совпадает со stable $AWG_VER — отдельный слот не нужен)"
           fi
 
           # Номер сборки: "41" → 41, "...awgm.40" → 40 (схема awgm-box-N-ARCH)
@@ -227,7 +259,13 @@ jobs:
           SB_NAME=""
           if [ -n "$AWG_VER" ]; then
             AWG_NAME="v${AWG_VER} (AWG-M UPX)"
-            AWG_TAG=$(echo "awgm-${AWG_VER}" | sed 's/[^a-zA-Z0-9._-]/-/g')
+            AWG_TAG=$(echo "awgm-${AWG_VER}" | sed 's/[^a-zA-Z0-9._+-]/-/g')
+          fi
+          AWG_DEV_TAG=""
+          AWG_DEV_NAME=""
+          if [ -n "$AWG_DEV_VER" ]; then
+            AWG_DEV_NAME="${AWG_DEV_VER} (AWG-M UPX dev)"
+            AWG_DEV_TAG=$(echo "awgm-${AWG_DEV_VER}" | sed 's/[^a-zA-Z0-9._+-]/-/g')
           fi
           if [ -n "$SB_VER" ]; then
             SB_NAME="sing-box ${SB_VER} (UPX)"
@@ -237,10 +275,13 @@ jobs:
           ROLLING_NAME="Latest"
 
           echo "awg_ver=$AWG_VER" >> "$GITHUB_OUTPUT"
+          echo "awg_dev_ver=${AWG_DEV_VER:-}" >> "$GITHUB_OUTPUT"
           echo "sb_ver=$SB_VER" >> "$GITHUB_OUTPUT"
           echo "awg_tag=$AWG_TAG" >> "$GITHUB_OUTPUT"
+          echo "awg_dev_tag=${AWG_DEV_TAG:-}" >> "$GITHUB_OUTPUT"
           echo "sb_tag=$SB_TAG" >> "$GITHUB_OUTPUT"
           echo "awg_name=$AWG_NAME" >> "$GITHUB_OUTPUT"
+          echo "awg_dev_name=${AWG_DEV_NAME:-}" >> "$GITHUB_OUTPUT"
           echo "sb_name=$SB_NAME" >> "$GITHUB_OUTPUT"
           echo "rolling_name=$ROLLING_NAME" >> "$GITHUB_OUTPUT"
 
@@ -349,6 +390,7 @@ jobs:
             echo "Крайние UPX-версии:"
             echo ""
             [ -n "$AWG_VER" ] && echo "- awg-manager: **v${AWG_VER}**"
+            [ -n "$AWG_DEV_VER" ] && echo "- awg-manager dev: **${AWG_DEV_VER}** (tag latest)"
             [ -n "$SB_VER" ] && echo "- sing-box: **${SB_VER}**"
             echo ""
             if [ -n "$AWG_VER" ]; then
@@ -407,17 +449,31 @@ jobs:
               echo "IPK: $ipk (src=$src)"
               rm -f "work/$ipk"
               ok=0
-              if [ "$src" != "github" ]; then
+              if [ "$src" != "github" ] && [ "$src" != "github-latest" ]; then
                 if wget -q -O "work/$ipk" "$MIRROR/$path/$ipk" && [ -s "work/$ipk" ]; then
                   ok=1
                 else
                   echo "  mirror fail → GitHub"
                 fi
               fi
-              if [ "$ok" != "1" ]; then
+                            if [ "$ok" != "1" ]; then
                 _ver=$(echo "$ipk" | sed -n 's/^awg-manager_\([^_]*\)_.*/\1/p')
-                if ! wget -q -O "work/$ipk" \
-                  "https://github.com/hoaxisr/awg-manager/releases/download/v${_ver}/$ipk"; then
+                _url=""
+                if [ "$src" = "github-latest" ] || echo "$_ver" | grep -q '+'; then
+                  _url="https://github.com/hoaxisr/awg-manager/releases/download/latest/$ipk"
+                else
+                  _url="https://github.com/hoaxisr/awg-manager/releases/download/v${_ver}/$ipk"
+                fi
+                if ! wget -q -O "work/$ipk" "$_url"; then
+                  # fallback: latest ↔ vVER
+                  if echo "$_url" | grep -q '/latest/'; then
+                    _url="https://github.com/hoaxisr/awg-manager/releases/download/v${_ver}/$ipk"
+                  else
+                    _url="https://github.com/hoaxisr/awg-manager/releases/download/latest/$ipk"
+                  fi
+                  wget -q -O "work/$ipk" "$_url" || true
+                fi
+                if [ ! -s "work/$ipk" ]; then
                   echo "ERROR: download failed $ipk"
                   continue
                 fi
@@ -520,14 +576,29 @@ jobs:
             fi
           fi
 
-      - name: Publish AWG-M topic (архив, навсегда)
-        if: steps.build.outputs.skip_awg != 'true' && steps.build.outputs.awg_tag != ''
+      - name: Publish AWG-M topic (stable, архив)
+        if: steps.build.outputs.skip_awg != 'true' && steps.build.outputs.awg_tag != '' && steps.build.outputs.awg_ver != ''
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.build.outputs.awg_tag }}
           name: ${{ steps.build.outputs.awg_name }}
           body_path: release-body-awg.md
-          files: out/awg/*
+          files: out/awg/awg-manager_${{ steps.build.outputs.awg_ver }}_*_compressed.ipk
+          fail_on_unmatched_files: false
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish AWG-M topic (dev/latest, архив)
+        if: steps.build.outputs.skip_awg != 'true' && steps.build.outputs.awg_dev_tag != '' && steps.build.outputs.awg_dev_ver != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.build.outputs.awg_dev_tag }}
+          name: ${{ steps.build.outputs.awg_dev_name }}
+          body: |
+            Development build (UPX) from hoaxisr/awg-manager tag `latest`.
+            Version: ${{ steps.build.outputs.awg_dev_ver }}
+          files: out/awg/awg-manager_${{ steps.build.outputs.awg_dev_ver }}_*_compressed.ipk
           fail_on_unmatched_files: false
           make_latest: false
         env:
@@ -596,13 +667,31 @@ jobs:
               [ -f "out/latest/$want" ] || continue
               case "$want" in
                 awg-manager_*_aarch64-3.10-kn_compressed.ipk)
-                  find out/latest -maxdepth 1 -name 'awg-manager_*_aarch64-3.10-kn_compressed.ipk' ! -name "$want" -delete 2>/dev/null || true
+                  for _old in out/latest/awg-manager_*_aarch64-3.10-kn_compressed.ipk; do
+                    [ -f "$_old" ] || continue
+                    _bn=$(basename "$_old")
+                    [ "$_bn" = "$want" ] && continue
+                    grep -qxF "$_bn" wanted.txt 2>/dev/null && continue
+                    rm -f "$_old"
+                  done
                   ;;
                 awg-manager_*_mipsel-3.4-kn_compressed.ipk)
-                  find out/latest -maxdepth 1 -name 'awg-manager_*_mipsel-3.4-kn_compressed.ipk' ! -name "$want" -delete 2>/dev/null || true
+                  for _old in out/latest/awg-manager_*_mipsel-3.4-kn_compressed.ipk; do
+                    [ -f "$_old" ] || continue
+                    _bn=$(basename "$_old")
+                    [ "$_bn" = "$want" ] && continue
+                    grep -qxF "$_bn" wanted.txt 2>/dev/null && continue
+                    rm -f "$_old"
+                  done
                   ;;
                 awg-manager_*_mips-3.4-kn_compressed.ipk)
-                  find out/latest -maxdepth 1 -name 'awg-manager_*_mips-3.4-kn_compressed.ipk' ! -name "$want" -delete 2>/dev/null || true
+                  for _old in out/latest/awg-manager_*_mips-3.4-kn_compressed.ipk; do
+                    [ -f "$_old" ] || continue
+                    _bn=$(basename "$_old")
+                    [ "$_bn" = "$want" ] && continue
+                    grep -qxF "$_bn" wanted.txt 2>/dev/null && continue
+                    rm -f "$_old"
+                  done
                   ;;
                 singbox-*-aarch64-3.10_compressed|awgm-box-*-aarch64-3.10_compressed)
                   find out/latest -maxdepth 1 \( -name 'singbox-*-aarch64-3.10_compressed' -o -name 'awgm-box-*-aarch64-3.10_compressed' \) ! -name "$want" -delete 2>/dev/null || true
