@@ -126,24 +126,26 @@ awg_is_dev() {
 }
 
 # Из списка URL IPK выбрать по каналу CUR_AWG:
-#   dev → крайний *+*; stable → без +; не установлен → stable (иначе любой)
+#   dev → крайний *+* / %2B; stable → без +; не установлен → stable (иначе любой)
 pick_awg_ipk_url() {
   _all=$(printf '%s\n' "$1" | grep -E "${2:-.}" || true)
   [ -n "$_all" ] || { printf ''; return 0; }
   if [ -n "$CUR_AWG" ] && awg_is_dev "$CUR_AWG"; then
-    _ch=$(printf '%s\n' "$_all" | grep '\+' || true)
+    _ch=$(printf '%s\n' "$_all" | grep -F '+' || true)
+    [ -z "$_ch" ] && _ch=$(printf '%s\n' "$_all" | grep -F '%2B' || true)
+    [ -z "$_ch" ] && _ch=$(printf '%s\n' "$_all" | grep -F '%2b' || true)
     if [ -n "$_ch" ]; then
       printf '%s\n' "$_ch" | sort -V | tail -1
       return 0
     fi
   elif [ -n "$CUR_AWG" ]; then
-    _ch=$(printf '%s\n' "$_all" | grep -v '\+' || true)
+    _ch=$(printf '%s\n' "$_all" | grep -vF '+' | grep -vF '%2B' | grep -vF '%2b' || true)
     if [ -n "$_ch" ]; then
       printf '%s\n' "$_ch" | sort -V | tail -1
       return 0
     fi
   else
-    _ch=$(printf '%s\n' "$_all" | grep -v '\+' || true)
+    _ch=$(printf '%s\n' "$_all" | grep -vF '+' | grep -vF '%2B' | grep -vF '%2b' || true)
     if [ -n "$_ch" ]; then
       printf '%s\n' "$_ch" | sort -V | tail -1
       return 0
@@ -1120,8 +1122,11 @@ fetch_release_assets() {
   [ -n "$SB_URL" ] && SB_NAME=$(basename "$SB_URL")
 
   if [ -n "$IPK_NAME" ]; then
+    # GitHub иногда отдаёт + как %2B в URL
+    IPK_NAME=$(printf '%s' "$IPK_NAME" | sed 's/%2[Bb]/+/g')
     NEW_AWG=$(echo "$IPK_NAME" | sed -n 's/^awg-manager_\([^_]*\)_.*/\1/p')
   fi
+
   if [ -n "$SB_NAME" ]; then
     NEW_SB=$(echo "$SB_NAME" | sed -n -e 's/^singbox-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' -e 's/^awgm-box-\(.*\)-\(aarch64\|mipsel\|mips\)-.*/\1/p' | head -1)
   fi
