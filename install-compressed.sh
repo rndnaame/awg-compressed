@@ -1628,16 +1628,6 @@ ${_t}|other"
     VERSIONS="${DEV_VER}|dev"
   fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
-  # Фильтр по каналу установленной версии
-  if [ -n "$CUR_AWG" ]; then
-    if awg_is_dev "$CUR_AWG"; then
-      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep '|dev$' || true)
-      echo "→ Канал Dev (установлен $CUR_AWG) — только Development builds"
-    else
-      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep -v '|dev$' || true)
-      echo "→ Канал stable (установлен $CUR_AWG) — без Development builds"
-    fi
-  fi
   [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "v" "" || return $?
   ver=${PICKED_TAG#v}
@@ -1719,16 +1709,6 @@ ${_t}|other"
     VERSIONS=$(printf '%s\n' "$_dev_list" | sed '/^$/d')
   fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
-  if [ -n "$CUR_AWG" ]; then
-    if awg_is_dev "$CUR_AWG"; then
-      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep '|dev$' || true)
-      echo "→ Канал Dev (установлен $CUR_AWG) — только Development builds"
-    else
-      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep -v '|dev$' || true)
-      echo "→ Канал stable (установлен $CUR_AWG) — без Development builds"
-    fi
-  fi
-  [ -n "$VERSIONS" ] || { echo "❌ Нет версий в выбранном канале (stable/dev)"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "awgm-" "awgm-" || return $?
   ver_tag="$PICKED_TAG"; ver_disp=${ver_tag#awgm-}
   ipk_name="awg-manager_${ver_disp}_${S}_compressed.ipk"
