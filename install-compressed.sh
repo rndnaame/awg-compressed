@@ -117,6 +117,42 @@ ver_cmp() {
   fi
 }
 
+# Канал awg-manager: dev, если в версии есть «+» (2.22.0+r1)
+awg_is_dev() {
+  case "$1" in
+    *+*) return 0 ;;
+    *)   return 1 ;;
+  esac
+}
+
+# Из списка URL IPK выбрать по каналу CUR_AWG:
+#   dev → крайний *+*; stable → без +; не установлен → stable (иначе любой)
+pick_awg_ipk_url() {
+  _all=$(printf '%s\n' "$1" | grep -E "${2:-.}" || true)
+  [ -n "$_all" ] || { printf ''; return 0; }
+  if [ -n "$CUR_AWG" ] && awg_is_dev "$CUR_AWG"; then
+    _ch=$(printf '%s\n' "$_all" | grep '\+' || true)
+    if [ -n "$_ch" ]; then
+      printf '%s\n' "$_ch" | sort -V | tail -1
+      return 0
+    fi
+  elif [ -n "$CUR_AWG" ]; then
+    _ch=$(printf '%s\n' "$_all" | grep -v '\+' || true)
+    if [ -n "$_ch" ]; then
+      printf '%s\n' "$_ch" | sort -V | tail -1
+      return 0
+    fi
+  else
+    _ch=$(printf '%s\n' "$_all" | grep -v '\+' || true)
+    if [ -n "$_ch" ]; then
+      printf '%s\n' "$_ch" | sort -V | tail -1
+      return 0
+    fi
+  fi
+  printf '%s\n' "$_all" | sort -V | tail -1
+}
+
+
 # ---------------------------------------------------------------------------
 # Сеть
 # ---------------------------------------------------------------------------
@@ -1072,7 +1108,8 @@ fetch_release_assets() {
     return 0
   fi
 
-  IPK_URL=$(echo "$ASSETS" | grep -E "$IPK_PAT" | sort -V | tail -1)
+  # Канал обновления: stable ↔ только stable; dev ↔ только крайний dev
+  IPK_URL=$(pick_awg_ipk_url "$ASSETS" "$IPK_PAT")
   SB_URL=$(echo "$ASSETS" | grep -E "$SB_PAT" | sort -V | tail -1)
 
   IPK_NAME=""
@@ -1591,6 +1628,16 @@ ${_t}|other"
     VERSIONS="${DEV_VER}|dev"
   fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
+  # Фильтр по каналу установленной версии
+  if [ -n "$CUR_AWG" ]; then
+    if awg_is_dev "$CUR_AWG"; then
+      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep '|dev$' || true)
+      echo "→ Канал Dev (установлен $CUR_AWG) — только Development builds"
+    else
+      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep -v '|dev$' || true)
+      echo "→ Канал stable (установлен $CUR_AWG) — без Development builds"
+    fi
+  fi
   [ -n "$VERSIONS" ] || { echo "❌ Не удалось получить список версий"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "v" "" || return $?
   ver=${PICKED_TAG#v}
@@ -1672,6 +1719,16 @@ ${_t}|other"
     VERSIONS=$(printf '%s\n' "$_dev_list" | sed '/^$/d')
   fi
   VERSIONS=$(printf '%s\n' "$VERSIONS" | sed '/^$/d')
+  if [ -n "$CUR_AWG" ]; then
+    if awg_is_dev "$CUR_AWG"; then
+      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep '|dev$' || true)
+      echo "→ Канал Dev (установлен $CUR_AWG) — только Development builds"
+    else
+      VERSIONS=$(printf '%s\n' "$VERSIONS" | grep -v '|dev$' || true)
+      echo "→ Канал stable (установлен $CUR_AWG) — без Development builds"
+    fi
+  fi
+  [ -n "$VERSIONS" ] || { echo "❌ Нет версий в выбранном канале (stable/dev)"; return 1; }
   prompt_pick_version "$VERSIONS" "$API_JSON" "awgm-" "awgm-" || return $?
   ver_tag="$PICKED_TAG"; ver_disp=${ver_tag#awgm-}
   ipk_name="awg-manager_${ver_disp}_${S}_compressed.ipk"
