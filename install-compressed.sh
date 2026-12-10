@@ -117,43 +117,38 @@ ver_cmp() {
   fi
 }
 
-# Канал awg-manager: dev, если в версии есть «+» (2.22.0+r1)
+# Канал UPX/dev: только +rN (2.22.0+r2).
+# НЕ dev: full/home (2.21.5+home16-full) и чистый semver (2.22.0).
 awg_is_dev() {
   case "$1" in
-    *+*) return 0 ;;
-    *)   return 1 ;;
+    *+r[0-9]*|*+r) return 0 ;;
+    *%2[Bb]r[0-9]*|*%2[Bb]r) return 0 ;;
+    *) return 1 ;;
   esac
 }
 
-# Из списка URL IPK выбрать по каналу CUR_AWG:
-#   dev → крайний *+* / %2B; stable → без +; не установлен → stable (иначе любой)
+# URL IPK из compressed-релиза по каналу:
+#   dev (+rN) → крайний *+r*
+#   stable / full / не установлен → крайний без +r (стабильный)
 pick_awg_ipk_url() {
   _all=$(printf '%s\n' "$1" | grep -E "${2:-.}" || true)
   [ -n "$_all" ] || { printf ''; return 0; }
   if [ -n "$CUR_AWG" ] && awg_is_dev "$CUR_AWG"; then
-    _ch=$(printf '%s\n' "$_all" | grep -F '+' || true)
-    [ -z "$_ch" ] && _ch=$(printf '%s\n' "$_all" | grep -F '%2B' || true)
-    [ -z "$_ch" ] && _ch=$(printf '%s\n' "$_all" | grep -F '%2b' || true)
-    if [ -n "$_ch" ]; then
-      printf '%s\n' "$_ch" | sort -V | tail -1
-      return 0
-    fi
-  elif [ -n "$CUR_AWG" ]; then
-    _ch=$(printf '%s\n' "$_all" | grep -vF '+' | grep -vF '%2B' | grep -vF '%2b' || true)
-    if [ -n "$_ch" ]; then
-      printf '%s\n' "$_ch" | sort -V | tail -1
-      return 0
-    fi
-  else
-    _ch=$(printf '%s\n' "$_all" | grep -vF '+' | grep -vF '%2B' | grep -vF '%2b' || true)
+    _ch=$(printf '%s\n' "$_all" | grep -E '\+r[0-9]|%2[Bb]r[0-9]' || true)
     if [ -n "$_ch" ]; then
       printf '%s\n' "$_ch" | sort -V | tail -1
       return 0
     fi
   fi
+  # stable: без +rN в имени
+  _ch=$(printf '%s\n' "$_all" | grep -vE '\+r[0-9]|%2[Bb]r[0-9]' || true)
+  _ch=$(printf '%s\n' "$_ch" | grep -vF '+r' | grep -vF '%2Br' | grep -vF '%2br' || true)
+  if [ -n "$_ch" ]; then
+    printf '%s\n' "$_ch" | sort -V | tail -1
+    return 0
+  fi
   printf '%s\n' "$_all" | sort -V | tail -1
 }
-
 
 # ---------------------------------------------------------------------------
 # Сеть
