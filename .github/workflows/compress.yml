@@ -378,6 +378,19 @@ jobs:
             fi
           } > release-body-awg.md
 
+          # Development (tag latest) — тот же официальный body, что у hoaxisr
+          {
+            if [ -n "$AWG_DEV_VER" ]; then
+              echo "Development build (UPX) · **${AWG_DEV_VER}**"
+              echo ""
+              echo 'Источник: [hoaxisr/awg-manager tag `latest`](https://github.com/hoaxisr/awg-manager/releases/tag/latest)'
+              echo ""
+              fetch_official_cl "hoaxisr/awg-manager" "latest" "awg-manager ${AWG_DEV_VER}"
+            else
+              echo ""
+            fi
+          } > release-body-awg-dev.md
+
           {
             if [ -n "$SB_VER" ]; then
               fetch_official_cl "hoaxisr/awgm-box" "${SB_VER}" "sing-box ${SB_VER}"
@@ -397,6 +410,12 @@ jobs:
               echo "### Changelog awg-manager v${AWG_VER}"
               echo ""
               fetch_official_cl "hoaxisr/awg-manager" "v${AWG_VER}" "awg-manager v${AWG_VER}"
+              echo ""
+            fi
+            if [ -n "$AWG_DEV_VER" ]; then
+              echo "### Changelog awg-manager dev ${AWG_DEV_VER}"
+              echo ""
+              fetch_official_cl "hoaxisr/awg-manager" "latest" "awg-manager ${AWG_DEV_VER}"
               echo ""
             fi
             if [ -n "$SB_VER" ]; then
@@ -595,9 +614,7 @@ jobs:
         with:
           tag_name: ${{ steps.build.outputs.awg_dev_tag }}
           name: ${{ steps.build.outputs.awg_dev_name }}
-          body: |
-            Development build (UPX) from hoaxisr/awg-manager tag `latest`.
-            Version: ${{ steps.build.outputs.awg_dev_ver }}
+          body_path: release-body-awg-dev.md
           files: out/awg/awg-manager_${{ steps.build.outputs.awg_dev_ver }}_*_compressed.ipk
           fail_on_unmatched_files: false
           make_latest: false
